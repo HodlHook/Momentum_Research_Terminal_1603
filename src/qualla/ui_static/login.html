@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in · Qualla Research Terminal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/login.css">
+  </head>
+  <body>
+    <main class="login-shell">
+      <header class="login-masthead">
+        <p>Momentum Desk · Private Research</p>
+        <strong>Qualla</strong>
+      </header>
+
+      <section class="login-stage">
+        <div class="login-intro">
+          <span>Firm access</span>
+          <h1>The tape is private.</h1>
+          <p>
+            Sign in to review today’s setups, the evidence ledger, and the
+            research behind every decision.
+          </p>
+        </div>
+
+        <form id="loginForm" class="login-form">
+          <div>
+            <p class="login-form-kicker">Research terminal</p>
+            <h2>Enter the desk password</h2>
+          </div>
+          <label for="password">
+            <span>Firm password</span>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              autofocus
+              required
+            >
+          </label>
+          <p id="loginError" class="login-error" role="alert" aria-live="polite"></p>
+          <button id="loginSubmit" type="submit">Open terminal <span aria-hidden="true">→</span></button>
+          <p class="login-note">Sessions expire automatically. Access is read-only unless a terminal feature explicitly says otherwise.</p>
+        </form>
+      </section>
+
+      <footer>
+        <span>Qualla Research Terminal</span>
+        <span>Hypothesis → test → survivor → live read</span>
+      </footer>
+    </main>
+    <script src="/login.js"></script>
+  </body>
+</html>

@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: qualla-terminal
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    numInstances: 1
+    healthCheckPath: /healthz
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: QUALLA_AUTH_PASSWORD
+        sync: false
+      - key: QUALLA_SESSION_SECRET
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: QUALLA_COOKIE_SECURE
+        value: "1"
+      - key: QUALLA_SESSION_TTL_HOURS
+        value: "12"
+      - key: QUALLA_LIVE_REFRESH_INTERVAL_S
+        value: "3600"
+      - key: QUALLA_EVIDENCE_COLLECTOR_INTERVAL_S
+        value: "1800"
+      - key: QUALLA_CHAT_MODEL
+        value: claude-opus-4-8
+    disk:
+      name: qualla-data
+      mountPath: /app/data
+      sizeGB: 5

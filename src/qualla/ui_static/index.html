@@ -1,0 +1,789 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Qualla Research Terminal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="terminal-shell">
+      <header class="masthead">
+        <div class="nameplate">
+          <p class="kicker">Momentum Desk · Crypto Perps</p>
+          <h1 class="wordmark">Qualla</h1>
+        </div>
+        <div class="masthead-meta">
+          <p class="masthead-tagline">Qullamaggie-style breakout research</p>
+          <div class="masthead-session">
+            <p id="editionDate" class="masthead-edition"></p>
+            <button id="logoutButton" class="masthead-logout" type="button" hidden>Sign out</button>
+          </div>
+        </div>
+        <nav class="view-tabs" aria-label="Terminal view">
+          <button id="todayViewButton" class="view-tab active" type="button">Today</button>
+          <button id="storyViewButton" class="view-tab" type="button">Strategy</button>
+          <button id="chartViewButton" class="view-tab" type="button">Charts</button>
+          <button id="evidenceViewButton" class="view-tab" type="button">Evidence</button>
+          <button id="chatViewButton" class="view-tab" type="button">Helper</button>
+          <button id="screenerViewButton" class="view-tab" type="button">HL Screener</button>
+          <button id="newsViewButton" class="view-tab" type="button">News <span class="tab-badge">soon</span></button>
+        </nav>
+      </header>
+
+      <div class="terminal-body">
+      <button id="railExpand" class="rail-expand" type="button" aria-label="Show filters" hidden>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <aside class="side-rail">
+        <div class="rail-head">
+          <span class="rail-title">Filters</span>
+          <button id="railCollapse" class="rail-toggle" type="button" aria-label="Collapse filters" aria-expanded="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+        </div>
+
+        <section class="control-stack" aria-label="Chart controls">
+          <button id="filterToggle" class="filter-toggle" type="button" aria-expanded="false" aria-controls="filterBody">
+            <span>History &amp; filters</span>
+            <span class="filter-toggle-hint">browse past trades</span>
+          </button>
+          <div id="filterBody" class="filter-body" hidden>
+            <label>
+              <span>Strategy</span>
+              <select id="strategySelect"></select>
+            </label>
+            <label>
+              <span>Coin</span>
+              <select id="coinSelect"></select>
+            </label>
+            <label>
+              <span>Signal Day</span>
+              <div class="date-field">
+                <input id="dayInput" type="date">
+                <button id="calendarToggle" type="button" aria-label="Open signal calendar">Days</button>
+              </div>
+            </label>
+            <div id="signalCalendar" class="signal-calendar" hidden>
+              <div class="calendar-head">
+                <button id="calendarPrev" type="button" aria-label="Previous month">Prev</button>
+                <strong id="calendarTitle"></strong>
+                <button id="calendarNext" type="button" aria-label="Next month">Next</button>
+              </div>
+              <div class="calendar-weekdays" aria-hidden="true">
+                <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+              </div>
+              <div id="calendarGrid" class="calendar-grid"></div>
+            </div>
+            <div class="button-row">
+              <button id="prevDayButton" type="button">Prev</button>
+              <button id="nextDayButton" type="button">Next</button>
+              <button id="resetButton" type="button">Latest</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="metric-grid" aria-label="Strategy metrics">
+          <div>
+            <span>Trades</span>
+            <strong id="metricTrades">0</strong>
+          </div>
+          <div>
+            <span>Win</span>
+            <strong id="metricWin">0%</strong>
+          </div>
+          <div>
+            <span>Exp</span>
+            <strong id="metricExp">0R</strong>
+          </div>
+          <div>
+            <span>PF</span>
+            <strong id="metricPf">0</strong>
+          </div>
+          <div class="metric-ev" title="Adjusted EV = raw EV per trade discounted by sample-size confidence. Verdict against the +0.20R minimum edge threshold.">
+            <span>Adj EV / trade</span>
+            <strong id="metricEv">0R</strong>
+            <small id="metricEvVerdict" class="ev-badge">—</small>
+          </div>
+        </section>
+
+        <section class="daily-panel">
+          <div class="section-head">
+            <h2>Daily Tape</h2>
+            <span id="dailyCount">0</span>
+          </div>
+          <div id="dailyList" class="daily-list"></div>
+        </section>
+      </aside>
+
+      <section id="todayView" class="workbench terminal-view today-view">
+        <header class="top-bar">
+          <div>
+            <p class="eyebrow">Live scan · recomputed on load</p>
+            <h2>Today's Setups</h2>
+          </div>
+          <div class="today-actions">
+            <span id="todayMeta" class="trade-chip">Scanning…</span>
+            <button id="todayRefresh" type="button">Refresh data</button>
+          </div>
+        </header>
+
+        <section class="today-grid">
+          <div class="table-panel today-candidates">
+            <div class="section-head">
+              <h2>Found Trades</h2>
+              <span id="todayCount">0</span>
+            </div>
+            <div id="todayList" class="today-list"></div>
+          </div>
+
+          <div class="table-panel today-strats">
+            <div class="section-head">
+              <h2>Strategy Performance</h2>
+              <span id="stratCount">0</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="The strategy or rule variant being scored. Hover a row's name to see a one-line description of what it trades.">Strategy</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Number of completed backtested trades in this strategy's sample. Larger samples make every statistic below more reliable.">Trades</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Win rate: the share of trades that closed positive. A high win rate alone does not guarantee a positive edge — check Adj EV.">Win</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Sum of every trade result in R (risk multiples). 1R is the initial risk per trade. Positive means the strategy was net profitable over the whole sample.">Total R</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Profit factor: gross winning R divided by gross losing R. Above 1.0 is profitable; 1.5 or more is strong.">PF</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Adjusted expected value per trade in R: P(win)×AvgWin − P(loss)×AvgLoss, then discounted by a sample-size confidence factor. Green = positive edge above the +0.20R threshold, amber = marginal, red = no edge.">Adj EV</span></th>
+                  </tr>
+                </thead>
+                <tbody id="stratPerfTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section id="storyView" class="workbench terminal-view story-view" hidden>
+        <header class="top-bar story-top-bar">
+          <div>
+            <p class="eyebrow">Research lineage · rules before discretion</p>
+            <h2>How the Edge Was Built</h2>
+          </div>
+          <span class="trade-chip">Hypothesis → test → survivor → live read</span>
+        </header>
+
+        <section class="story-tree" aria-labelledby="storyTreeTitle">
+          <div class="story-tree-head">
+            <p class="eyebrow">Strategy tree</p>
+            <h2 id="storyTreeTitle">One observation, tested in four directions</h2>
+          </div>
+          <div class="strategy-lineage" role="img" aria-label="Qullamaggie momentum breakout led to a mirrored breakdown short, then home-run weak-bear and late-bear 10MA-failure variants, with the evidence engine layered across live decisions.">
+            <article class="lineage-node">
+              <span>01 · Origin</span>
+              <strong>Momentum breakout</strong>
+              <p>Fast first leg, controlled base, pressure at a front line.</p>
+            </article>
+            <span class="lineage-arrow" aria-hidden="true">→</span>
+            <article class="lineage-node">
+              <span>02 · Mirror</span>
+              <strong>Breakdown short</strong>
+              <p>The same structure inverted around support and weakness.</p>
+            </article>
+            <span class="lineage-arrow" aria-hidden="true">→</span>
+            <div class="lineage-branch">
+              <article class="lineage-node">
+                <span>03A · Right tail</span>
+                <strong>Home-run weak bear</strong>
+                <p>Lower hit rate accepted to preserve large runner outcomes.</p>
+              </article>
+              <article class="lineage-node">
+                <span>03B · Relative failure</span>
+                <strong>Late-bear 10MA fail</strong>
+                <p>BTC firms; the weak coin bounces, fails, and rolls over.</p>
+              </article>
+            </div>
+            <span class="lineage-arrow" aria-hidden="true">→</span>
+            <article class="lineage-node lineage-node-final">
+              <span>04 · Decision layer</span>
+              <strong>Evidence-rated setup</strong>
+              <p>Structure, venue pressure, contradictions, and confidence kept separate.</p>
+            </article>
+          </div>
+        </section>
+
+        <div class="story-layout">
+          <nav id="storyNav" class="story-nav" aria-label="Strategy article sections">
+            <span>On this page</span>
+          </nav>
+          <article id="storyContent" class="story-prose" aria-live="polite">
+            <p class="story-loading">Loading the research narrative…</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="chartView" class="workbench terminal-view">
+        <header class="top-bar">
+          <div>
+            <p id="strategyGroup" class="eyebrow">Survivors</p>
+            <h2 id="chartTitle">Loading</h2>
+          </div>
+          <div id="selectedTrade" class="trade-chip">No trade selected</div>
+        </header>
+
+        <div class="chart-stack">
+          <div class="chart-toolbar">
+            <div class="overlay-toggle" role="group" aria-label="Overlays">
+              <button id="btcOverlayToggle" class="scale-btn btc-toggle active" type="button" aria-pressed="true" title="Toggle BTC reference line — drag it up or down on the chart">BTC overlay</button>
+            </div>
+            <div class="scale-toggle" role="group" aria-label="Price scale">
+              <button id="scaleLinearButton" class="scale-btn active" type="button">Linear</button>
+              <button id="scaleLogButton" class="scale-btn" type="button">Log</button>
+            </div>
+          </div>
+          <section class="chart-panel">
+            <canvas id="priceCanvas"></canvas>
+          </section>
+        </div>
+
+        <section class="bottom-grid">
+          <div class="table-panel">
+            <div class="section-head">
+              <h2 id="tradeTableTitle">Backtrades</h2>
+              <span id="tradeCount">0</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr id="tradeHead">
+                    <th>Signal</th>
+                    <th>Entry</th>
+                    <th>Exit</th>
+                    <th>R</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody id="tradeTable"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="detail-panel">
+            <div class="section-head">
+              <h2 id="detailTitle">Levels</h2>
+              <span id="levelStatus">Ready</span>
+            </div>
+            <dl id="levelList"></dl>
+          </div>
+        </section>
+      </section>
+
+      <section id="evidenceView" class="workbench terminal-view evidence-view" hidden aria-live="polite">
+        <header class="top-bar evidence-top-bar">
+          <div>
+            <p class="eyebrow">Persisted research · read only</p>
+            <h2>Evidence Ledger</h2>
+          </div>
+          <div class="evidence-actions">
+            <div id="evidenceMeta" class="trade-chip">Awaiting selection</div>
+            <button id="evidenceRefresh" class="ghost-button evidence-refresh-button" type="button">
+              Refresh evidence
+            </button>
+          </div>
+        </header>
+
+        <section id="evidenceCollectorStatus" class="evidence-collector-status" aria-live="polite">
+          <div>
+            <span class="evidence-collector-label">Collector</span>
+            <strong>Checking recorder…</strong>
+          </div>
+          <p>Fresh Hyperliquid evidence is recorded while the Qualla UI server is open.</p>
+        </section>
+
+        <div id="evidenceUnavailable" class="evidence-unavailable" hidden>
+          <p class="eyebrow">Evidence not published</p>
+          <h3 id="evidenceUnavailableTitle">No persisted rating for this selection</h3>
+          <p id="evidenceUnavailableCopy">Evidence is optional. Chart research and setup detection remain unchanged.</p>
+        </div>
+
+        <div id="evidenceContent" class="evidence-content" hidden>
+          <section class="evidence-reading" aria-labelledby="evidenceReadingTitle">
+            <div class="evidence-meter">
+              <div class="evidence-meter-head">
+                <span id="evidenceReadingTitle" class="evidence-label">Final failure probability</span>
+                <strong id="evidenceProbability" class="evidence-meter-value">—</strong>
+                <span id="evidenceVerdict" class="evidence-meter-verdict">—</span>
+              </div>
+              <div id="evidenceMeterTrack" class="evidence-meter-track" role="img" aria-label="Failure probability versus base rate and coin-flip">
+                <span class="evidence-meter-mid" aria-hidden="true"></span>
+                <span id="evidenceMeterFill" class="evidence-meter-fill"></span>
+                <span id="evidenceMeterBase" class="evidence-meter-base" hidden><i>base</i></span>
+                <span id="evidenceMeterFinal" class="evidence-meter-final" aria-hidden="true"></span>
+              </div>
+              <div class="evidence-meter-scale" aria-hidden="true">
+                <span>0%</span><span>coin-flip 50%</span><span>100%</span>
+              </div>
+              <p id="evidenceProbabilityMode" class="evidence-meter-note">No compatible production calibration</p>
+            </div>
+
+            <div class="evidence-confidence">
+              <span class="evidence-label">Confidence</span>
+              <strong id="evidenceConfidence">—</strong>
+              <div class="evidence-confidence-bar" aria-hidden="true"><span id="evidenceConfidenceFill"></span></div>
+              <p id="evidenceVerdictNote">Awaiting persisted findings.</p>
+            </div>
+
+            <p id="evidenceSummary" class="evidence-summary"></p>
+          </section>
+
+          <section class="evidence-tornado-section" aria-labelledby="evidenceTornadoTitle">
+            <div class="section-head evidence-section-head">
+              <div>
+                <p class="eyebrow">Per-check contribution · log-likelihood</p>
+                <h2 id="evidenceTornadoTitle">Evidence balance</h2>
+              </div>
+              <span id="evidenceTornadoCount">0 checks</span>
+            </div>
+            <div class="evidence-tornado-legend" aria-hidden="true">
+              <span>&#9664; lowers failure odds</span>
+              <span>raises failure odds &#9654;</span>
+            </div>
+            <div id="evidenceTornado" class="evidence-tornado"></div>
+          </section>
+
+          <section class="evidence-board" aria-labelledby="evidenceBoardTitle">
+            <div class="section-head evidence-section-head evidence-board-head">
+              <div>
+                <p class="eyebrow">Research rank · provisional</p>
+                <h2 id="evidenceBoardTitle">Evidence board</h2>
+              </div>
+              <span id="evidenceBoardCount">0 ranked</span>
+            </div>
+            <p id="evidenceBoardNote" class="evidence-board-note">
+              Positive score means bounce-failure lean; negative score means hold-or-pump lean.
+            </p>
+            <div class="evidence-numberline-axis" aria-hidden="true">
+              <span>&#9664; run / hold lean</span>
+              <span>fail lean &#9654;</span>
+            </div>
+            <div id="evidenceNumberLine" class="evidence-numberline"></div>
+          </section>
+
+          <section class="evidence-ledger-grid">
+            <div class="evidence-ledger-panel">
+              <div class="section-head evidence-section-head">
+                <h2>Evidence ledger</h2>
+                <span id="evidenceLedgerCount">0 checks</span>
+              </div>
+              <div class="table-wrap evidence-table-wrap">
+                <table class="evidence-ledger-table">
+                  <thead>
+                    <tr>
+                      <th>Module</th>
+                      <th>Verdict</th>
+                      <th>Status</th>
+                      <th>Effective LLR</th>
+                      <th>Confidence</th>
+                      <th>Quality</th>
+                    </tr>
+                  </thead>
+                  <tbody id="evidenceLedger"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <aside class="evidence-group-panel" aria-labelledby="groupImpactTitle">
+              <div class="section-head evidence-section-head">
+                <h2 id="groupImpactTitle">Group impacts</h2>
+                <span id="evidenceGroupCount">0 groups</span>
+              </div>
+              <div id="evidenceGroups" class="evidence-group-list"></div>
+            </aside>
+          </section>
+
+          <section class="evidence-calibration" aria-labelledby="calibrationTitle">
+            <div class="section-head evidence-section-head">
+              <h2 id="calibrationTitle">Calibration state</h2>
+              <span id="evidenceCalibrationStatus">—</span>
+            </div>
+            <dl id="evidenceCalibrationList" class="evidence-calibration-list"></dl>
+          </section>
+
+          <section class="evidence-modules-section" aria-labelledby="evidenceModulesTitle">
+            <div class="section-head evidence-section-head">
+              <h2 id="evidenceModulesTitle">Module files</h2>
+              <span>Drivers · contradictions · missing data</span>
+            </div>
+            <div id="evidenceModules" class="evidence-modules"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="screenerView" class="workbench terminal-view screener-view" hidden>
+        <header class="top-bar">
+          <div>
+            <p class="eyebrow">Hyperliquid</p>
+            <h2>Relative Pressure</h2>
+          </div>
+          <div id="screenerMeta" class="trade-chip">Loading screener</div>
+        </header>
+
+        <section class="screener-control-panel">
+          <label>
+            <span>Venue</span>
+            <select id="screenerVenue">
+              <option value="hyperliquid">Hyperliquid latest CSV</option>
+              <option value="binance_futures">Binance futures candles</option>
+            </select>
+          </label>
+          <label>
+            <span>Lookback</span>
+            <select id="screenerLookback">
+              <option value="30">30 days</option>
+              <option value="60">60 days</option>
+              <option value="90">90 days</option>
+              <option value="120">120 days</option>
+            </select>
+          </label>
+          <label>
+            <span>BTC Move</span>
+            <select id="screenerMove">
+              <option value="0.005">0.5%</option>
+              <option value="0.01">1.0%</option>
+              <option value="0.02">2.0%</option>
+            </select>
+          </label>
+          <label>
+            <span>Rows</span>
+            <select id="screenerTop">
+              <option value="25">25</option>
+              <option value="40">40</option>
+              <option value="80">80</option>
+            </select>
+          </label>
+          <button
+            id="screenerRefresh"
+            type="button"
+            title="Collects the standard Hyperliquid dataset. Lookback, BTC Move, and Rows only change how this page displays the collected data."
+          >
+            Collect latest data
+          </button>
+        </section>
+
+        <section class="screener-stage" aria-label="Relative pressure map and decisions">
+          <section class="table-panel pressure-map-panel">
+            <div class="section-head">
+              <h2>Pressure Map</h2>
+              <div class="pressure-map-toolbar">
+                <span id="pressureMapCount">0</span>
+                <div class="pressure-map-tools" aria-label="Pressure map zoom controls">
+                  <button id="pressureMapZoomOut" type="button" title="Zoom out">−</button>
+                  <button id="pressureMapZoomIn" type="button" title="Zoom in">+</button>
+                  <button id="pressureMapReset" type="button" title="Reset map view">Reset</button>
+                </div>
+              </div>
+            </div>
+            <div class="pressure-map-note">
+              Left = fails BTC bounces. Right = joins BTC bounces. Top = holds when BTC is red. Wheel or buttons zoom; drag to move.
+            </div>
+            <form id="pressureSearchForm" class="pressure-search" role="search">
+              <input
+                id="pressureSearch"
+                class="pressure-search-input"
+                type="search"
+                list="pressureSearchList"
+                placeholder="Search coin (e.g. SOL) — jump to its pressure read"
+                aria-label="Search a coin in the pressure map"
+                autocomplete="off"
+              >
+              <datalist id="pressureSearchList"></datalist>
+              <span id="pressureSearchHint" class="pressure-search-hint" aria-live="polite"></span>
+            </form>
+            <div class="pressure-map-wrap">
+              <canvas id="pressureMapCanvas" aria-label="Relative pressure scatter plot"></canvas>
+              <div id="pressureMapTooltip" class="pressure-map-tooltip" hidden></div>
+            </div>
+          </section>
+
+          <section class="pressure-brief" aria-label="Relative pressure decisions">
+            <button id="pressureMostBroken" class="pressure-pick is-broken" type="button">
+              <span class="pressure-pick-label">Most Broken</span>
+              <strong>—</strong>
+              <span class="pressure-pick-verdict">Waiting for screener</span>
+              <span class="pressure-pick-why">Collect or load data to rank the weakest bounce.</span>
+            </button>
+            <button id="pressureBearHolder" class="pressure-pick is-strong" type="button">
+              <span class="pressure-pick-label">Strongest Bear Holder</span>
+              <strong>—</strong>
+              <span class="pressure-pick-verdict">Waiting for screener</span>
+              <span class="pressure-pick-why">Collect or load data to find who holds red tape.</span>
+            </button>
+            <button id="pressureCleanLeader" class="pressure-pick is-strong" type="button">
+              <span class="pressure-pick-label">Cleanest Leader</span>
+              <strong>—</strong>
+              <span class="pressure-pick-verdict">Waiting for screener</span>
+              <span class="pressure-pick-why">Collect or load data to find who leads cleanly.</span>
+            </button>
+          </section>
+        </section>
+
+        <aside id="pressureDetail" class="pressure-detail" aria-label="Relative pressure coin detail" hidden>
+          <button id="pressureDetailClose" class="pressure-detail-close" type="button">Close</button>
+          <header class="pressure-detail-head">
+            <span class="pressure-detail-kicker">Relative pressure read</span>
+            <h2 id="pressureDetailCoin">—</h2>
+          </header>
+          <div class="pressure-detail-statement">
+            <p id="pressureDetailVerdict">—</p>
+            <p id="pressureDetailWhy">—</p>
+          </div>
+          <dl class="pressure-detail-metrics">
+            <div>
+              <dt>Recovery</dt>
+              <dd id="pressureDetailRecovery">—</dd>
+            </div>
+            <div>
+              <dt>Resil</dt>
+              <dd id="pressureDetailResilience">—</dd>
+            </div>
+            <div>
+              <dt>RS</dt>
+              <dd id="pressureDetailRs">—</dd>
+            </div>
+            <div>
+              <dt>Down Cap</dt>
+              <dd id="pressureDetailDownCap">—</dd>
+            </div>
+            <div>
+              <dt>DD</dt>
+              <dd id="pressureDetailDrawdown">—</dd>
+            </div>
+            <div>
+              <dt>OI/Vol</dt>
+              <dd id="pressureDetailOiVol">—</dd>
+            </div>
+          </dl>
+          <div class="pressure-detail-actions">
+            <button id="pressureDetailChart" type="button">Open chart</button>
+          </div>
+        </aside>
+
+        <section class="screener-grid">
+          <div class="table-panel screener-table-panel screener-bid">
+            <div class="section-head">
+              <h2>Bid In Bear</h2>
+              <span id="bidInBearCount">0</span>
+            </div>
+            <details class="screener-read">
+              <summary>How to read Bid In Bear</summary>
+              <div class="screener-read-body">
+                <p>“BTC is going down, but this coin is holding or going up.”</p>
+                <p>BTC was red. This coin stayed green or fell less. Relative strength is rising. People are still bidding it.</p>
+                <p class="screener-read-verdict">= strong coin / possible leader when market turns</p>
+                <div class="screener-read-profile">
+                  <span>Best long / leader profile</span>
+                  <ul>
+                    <li>Resil &gt; 0</li>
+                    <li>RS &gt; 0</li>
+                    <li>DD shallow</li>
+                    <li>Funding not insanely crowded</li>
+                    <li>OI/Vol not too extreme</li>
+                  </ul>
+                </div>
+              </div>
+            </details>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Hyperliquid perpetual symbol. If the coin also has local candles, clicking its row opens the chart.">Coin</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Plain-English read of why this row matters: hidden leader, held red tape, bid but crowded, and similar states.">Verdict</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Practical screen score from 0 to 100. Higher means the coin more cleanly matches this table’s setup. This is not calibrated odds.">Conviction</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="The few conditions driving the verdict, so you do not have to mentally combine every numeric column.">Why</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Bid-in-bear composite score. Higher means the coin shows stronger relative demand while BTC is weak.">Score</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Resilience: the coin’s compounded return on BTC down days. Positive means it held green while BTC was red.">Resil</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Relative-strength slope of coin divided by BTC over the window. Positive means the coin is improving versus BTC.">RS</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Average Hyperliquid perp funding over the window. Positive means longs are paying shorts; negative means shorts are paying longs.">Funding</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Open-interest notional divided by recent daily notional volume. High values can mean positioning is sticky or crowded.">OI/Vol</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Current drawdown from the coin’s recent high in this window. More negative means price is farther below its high.">DD</span></th>
+                  </tr>
+                </thead>
+                <tbody id="bidInBearTable"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="table-panel screener-table-panel screener-broken">
+            <div class="section-head">
+              <h2>Broken Rallies</h2>
+              <span id="brokenCount">0</span>
+            </div>
+            <details class="screener-read">
+              <summary>How to read Broken Rallies</summary>
+              <div class="screener-read-body">
+                <p>“BTC is going up, but this coin is not going up.”</p>
+                <p>BTC bounced. This coin did not recover. Relative strength is still falling. When BTC drops, this coin still drops hard.</p>
+                <p class="screener-read-verdict">= weak coin / possible short after bounce</p>
+                <div class="screener-read-profile">
+                  <span>Best short profile</span>
+                  <ul>
+                    <li>Recovery &lt; 0</li>
+                    <li>RS &lt; 0</li>
+                    <li>Down Cap &gt; 1</li>
+                    <li>DD very negative</li>
+                  </ul>
+                </div>
+              </div>
+            </details>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Hyperliquid perpetual symbol. If the coin also has local candles, clicking its row opens the chart.">Coin</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Plain-English read of why this row matters: dead bounce, dumps with BTC, weak recovery, and similar states.">Verdict</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Practical screen score from 0 to 100. Higher means the coin more cleanly matches this table’s setup. This is not calibrated odds.">Conviction</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="The few conditions driving the verdict, so you do not have to mentally combine every numeric column.">Why</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Broken-rally composite score. Higher means BTC bounced but this coin failed to recover and remains a better short candidate.">Score</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Recovery participation versus BTC recovery legs. Above 1 leads BTC, 0 to 1 lags BTC, below 0 means it fell while BTC recovered.">Recovery</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Relative-strength slope of coin divided by BTC over the window. Negative means the coin is deteriorating versus BTC.">RS</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Downside capture on BTC down periods: average coin move per BTC move. Above 1 means it tends to fall harder than BTC.">Down Cap</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Current drawdown from the coin’s recent high in this window. More negative means price is farther below its high.">DD</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Recent 24-hour Hyperliquid notional volume. Used as a liquidity sanity check, not a direction signal by itself.">Vol</span></th>
+                  </tr>
+                </thead>
+                <tbody id="brokenTable"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="table-panel screener-table-panel screener-leaders">
+            <div class="section-head">
+              <h2>Leaders</h2>
+              <span id="leadersCount">0</span>
+            </div>
+            <details class="screener-read">
+              <summary>How to read Leaders</summary>
+              <div class="screener-read-body">
+                <p>Leaders are clean strength — the best overall relative-strength table.</p>
+                <p>It asks: “Which coins go up well with BTC, but do not get destroyed when BTC goes down?”</p>
+                <p>BTC up → coin participates. BTC down → coin resists. Volume is expanding.</p>
+                <p class="screener-read-verdict">= possible market leader</p>
+              </div>
+            </details>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Hyperliquid perpetual symbol. If the coin also has local candles, clicking its row opens the chart.">Coin</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Plain-English read of why this row matters: clean leader, high beta, defensive leader, and similar states.">Verdict</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Practical screen score from 0 to 100. Higher means the coin more cleanly matches this table’s setup. This is not calibrated odds.">Conviction</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="The few conditions driving the verdict, so you do not have to mentally combine every numeric column.">Why</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Leader composite score. Higher means the coin rallies with BTC, resists BTC drops, and its relative strength is rising.">Score</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Upside capture on BTC up periods: average coin move per BTC move. Above 1 means it tends to outperform BTC on green tape.">Up Cap</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Downside capture on BTC down periods: average coin move per BTC move. Lower is better for leaders; negative means it rose while BTC fell.">Down Cap</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Capture spread: upside behavior minus downside behavior. Positive means better participation on BTC rallies than on BTC selloffs.">Spread</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Recovery participation versus BTC recovery legs. Above 1 means the coin leads BTC recoveries; below 0 means it is broken.">Recovery</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Current drawdown from the coin’s recent high in this window. Leaders with shallow drawdowns are usually holding structure better.">DD</span></th>
+                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Recent volume trend. Positive means activity expanded in the later part of the window versus the earlier part.">Vol Trend</span></th>
+                  </tr>
+                </thead>
+                <tbody id="leadersTable"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section id="chatView" class="workbench terminal-view chat-view" hidden>
+        <header class="top-bar chat-top-bar">
+          <div>
+            <p class="eyebrow">Claude · read-only Qualla tools</p>
+            <h2>Trading Helper</h2>
+          </div>
+          <div class="chat-status">
+            <span id="chatModel" class="trade-chip">Claude Opus 4.8</span>
+            <span id="chatConfigState" class="chat-config-state">Checking configuration…</span>
+          </div>
+        </header>
+
+        <section class="chat-stage">
+          <aside class="chat-context">
+            <div>
+              <p class="eyebrow">Fresh context</p>
+              <h3>Ask against the desk, not the open internet.</h3>
+              <p>
+                Each turn includes the strategy narrative and current on-disk
+                setups. Claude can read the same chart, screener, and evidence
+                functions exposed by Qualla MCP.
+              </p>
+            </div>
+            <div class="chat-starters" aria-label="Suggested questions">
+              <span>Start here</span>
+              <button type="button" data-chat-prompt="Rank today's setups and tell me what would make you pass on the top two.">Rank today’s setups</button>
+              <button type="button" data-chat-prompt="Compare the strongest leader with the most broken rally in today's scan.">Leader vs. broken rally</button>
+              <button type="button" data-chat-prompt="Explain the strategy lineage and which variants actually survived testing.">Explain the strategy tree</button>
+            </div>
+            <p class="chat-guardrail">
+              Decision support only. The helper cannot place orders, refresh
+              markets, or convert provisional evidence into certainty.
+            </p>
+          </aside>
+
+          <div class="chat-panel">
+            <div id="chatThread" class="chat-thread" aria-live="polite">
+              <article class="chat-message chat-message-assistant">
+                <span>Qualla helper</span>
+                <p>Give me a coin, a setup, or a decision you want challenged.</p>
+              </article>
+            </div>
+            <form id="chatForm" class="chat-composer">
+              <label for="chatInput">Question</label>
+              <textarea id="chatInput" rows="3" maxlength="6000" placeholder="What is the evidence against ZEC here?"></textarea>
+              <div>
+                <span id="chatHint">Enter to send · Shift+Enter for a new line</span>
+                <button id="chatSend" type="submit">Ask Claude <span aria-hidden="true">→</span></button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </section>
+
+      <section id="newsView" class="workbench terminal-view news-view" hidden>
+        <header class="top-bar">
+          <div>
+            <p class="eyebrow">Catalyst &amp; sentiment desk</p>
+            <h2>News &amp; Buzz <span class="news-soon-badge">Coming soon</span></h2>
+          </div>
+        </header>
+
+        <section class="news-coming-soon">
+          <p class="news-lede">
+            This will <strong>not</strong> be a generic headline feed for the coin you search.
+            It is being built as a catalyst and positioning desk that quantifies the
+            <em>buzz</em> around a name and tells you whether the tape is being set up or set down.
+          </p>
+          <div class="news-feature-grid">
+            <article class="news-feature-card">
+              <h3>Sentiment of the buzz</h3>
+              <p>Social and news sentiment scored over time — not just "is there news", but whether attention is building, fading, or euphoric, and how that lines up with price.</p>
+            </article>
+            <article class="news-feature-card">
+              <h3>Unlocks &amp; lockups</h3>
+              <p>Token unlock and lockup schedules surfaced against the setup, so a breakout into a supply cliff is flagged before you size into it.</p>
+            </article>
+            <article class="news-feature-card">
+              <h3>All relevant catalyst data</h3>
+              <p>Listings, funding shifts, and other scheduled events folded into one read, aligned to the same coins our scan and screener already track.</p>
+            </article>
+          </div>
+          <p class="news-footnote">
+            Goal: every decision here stays data-driven — sentiment and supply become measurable inputs, not vibes.
+          </p>
+        </section>
+      </section>
+      </div>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

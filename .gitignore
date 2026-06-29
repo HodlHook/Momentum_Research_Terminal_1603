@@ -1,0 +1,32 @@
+.DS_Store
+.env
+.venv/
+.pytest_cache/
+**/__pycache__/
+*.egg-info/
+*.py[cod]
+*.pdf
+
+# Runtime data is seeded selectively into the image; never commit local secrets
+# or the large mutable evidence database.
+data/**
+!data/candles/
+!data/candles/**
+!data/raw/
+!data/raw/**
+!data/funding/
+!data/funding/**
+!data/binance_futures/
+!data/binance_futures/**
+
+reports/**
+!reports/ui_live/
+!reports/ui_live/**
+!reports/massive_binance/
+!reports/massive_binance/**
+
+hl-screener/**
+!hl-screener/hl_strength.py
+!hl-screener/hl_out/
+!hl-screener/hl_out/**
+hl-screener/.hl_cache/
