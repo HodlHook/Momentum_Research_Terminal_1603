@@ -16,8 +16,8 @@
           <p class="kicker">Momentum Research Terminal</p>
         </div>
         <nav class="view-tabs" aria-label="Terminal view">
-          <button id="todayViewButton" class="view-tab active" type="button">Setups</button>
-          <button id="storyViewButton" class="view-tab" type="button">Playbook</button>
+          <button id="todayViewButton" class="view-tab" type="button">Setups</button>
+          <button id="storyViewButton" class="view-tab active" type="button">Playbook</button>
           <button id="chartViewButton" class="view-tab" type="button">Trade Charts</button>
           <div class="view-menu">
             <button id="researchMenuButton" class="view-tab view-menu-trigger" type="button" aria-haspopup="true" aria-expanded="false">
@@ -39,7 +39,7 @@
 
       <div class="terminal-body">
 
-      <section id="todayView" class="workbench terminal-view today-view">
+      <section id="todayView" class="workbench terminal-view today-view" hidden>
         <header class="top-bar">
           <div>
             <p class="eyebrow">Live scan · recomputed on load</p>
@@ -70,7 +70,7 @@
         </section>
       </section>
 
-      <section id="storyView" class="workbench terminal-view story-view" hidden>
+      <section id="storyView" class="workbench terminal-view story-view">
         <header class="top-bar">
           <div>
             <p class="eyebrow">Research record · failures listed first</p>
@@ -93,32 +93,32 @@
           </div>
           <div class="strategy-lineage" role="img" aria-label="A momentum breakout led to a mirrored breakdown short, then home-run weak-bear and late-bear 10MA-failure variants, with on-chain smart money and positioning intelligence informing the live decision alongside screener context and evidence.">
             <article class="lineage-node">
-              <span>01 · Origin</span>
+              <span>01 · Origin —</span>
               <strong>Momentum breakout</strong>
               <p>Fast first leg, controlled base, pressure at a front line.</p>
             </article>
             <span class="lineage-connector" aria-hidden="true"></span>
             <article class="lineage-node">
-              <span>02 · Mirror</span>
+              <span>02 · Mirror —</span>
               <strong>Breakdown short</strong>
               <p>The same structure inverted around support and weakness.</p>
             </article>
             <span class="lineage-split" aria-hidden="true"><span></span></span>
             <div class="lineage-branch">
               <article class="lineage-node">
-                <span>03A · Right tail</span>
+                <span>03A · Right tail —</span>
                 <strong>Home-run weak bear</strong>
                 <p>Lower hit rate accepted to preserve large runner outcomes.</p>
               </article>
               <article class="lineage-node">
-                <span>03B · Relative failure</span>
+                <span>03B · Relative failure —</span>
                 <strong>Late-bear 10MA fail</strong>
                 <p>BTC firms; the weak coin bounces, fails, and rolls over.</p>
               </article>
             </div>
             <span class="lineage-join" aria-hidden="true"><span></span></span>
             <article class="lineage-node lineage-node-final">
-              <span>04 · Live decision layer</span>
+              <span>04 · Live decision layer —</span>
               <strong>Smart money + positioning</strong>
               <p>Structure nominates; flow, positioning, and evidence inform the call. The trader decides — and "no trade" is a valid answer.</p>
             </article>

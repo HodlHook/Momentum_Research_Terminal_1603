@@ -227,7 +227,7 @@ const app = {
   evidenceRefreshTimer: null,
   evidenceAutoRefreshAt: 0,
   evidencePassiveRefreshAt: 0,
-  view: "today",
+  view: "story",
   applyingHash: false,
   evidenceRequest: 0,
   viewport: { start: 0, end: 0 },
@@ -494,7 +494,7 @@ async function init() {
     }).observe(els.positioningView);
   }
   const restored = await applyHashRoute();
-  if (!restored) await setView("today");
+  if (!restored) await setView("story");
   syncHash(true);
   loadToday();
 }

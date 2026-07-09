@@ -4,7 +4,9 @@ I built this terminal because I do not trust my own conviction without data behi
 
 This page is the record of that process, and the failures come first, because they are the most useful part. Anyone can show a curve that went up. The part worth reading is what got removed, why, and what the removal cost.
 
-The test universe: 191 Binance futures assets, 200,817 daily bars, 2019-09-08 to 2026-06-19. Live trading happens on Hyperliquid; the Binance history exists to make the sample large enough to be honest. They are not the same venue, and I do not pretend execution transfers perfectly.
+1R = the distance from entry to invalidation. Risk per trade is a fixed fraction of the book, set from invalidation and nothing else.
+
+The test universe: 191 Binance futures assets, 200,817 daily bars, 2019-09-08 to 2026-06-19. Live trading happens on Hyperliquid; the Binance history exists to make the sample large enough to be honest. They are not the same venue, and I do not pretend execution transfers perfectly. All figures are net of an assumed 5 bps fee per side plus 5 bps adverse slippage on entry and exit; funding is not modeled in the large Binance study.
 
 The research leans short because the strongest tested behavior was weak coins failing to recover while BTC stabilizes. It is not short-only — a clean long with real relative strength still gets shown — but the data pushed toward the short side and I followed the data, not my preference.
 
