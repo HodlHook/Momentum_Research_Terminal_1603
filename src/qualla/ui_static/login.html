@@ -11,28 +11,15 @@
   </head>
   <body>
     <main class="login-shell">
-      <header class="login-masthead">
-        <p>Momentum Desk · Private Research</p>
-        <strong>Momentum Research Terminal</strong>
-      </header>
-
-      <section class="login-stage">
+      <section class="login-stage" aria-labelledby="loginTitle">
         <div class="login-intro">
-          <span>Firm access</span>
-          <h1>The tape is private.</h1>
-          <p>
-            Sign in to review today’s setups, the evidence ledger, and the
-            research behind every decision.
-          </p>
+          <p>The tape is private.</p>
+          <h1 id="loginTitle">Momentum Research Terminal</h1>
+          <span>HYPOTHESIS → TEST → SURVIVOR → LIVE READ</span>
         </div>
-
         <form id="loginForm" class="login-form">
-          <div>
-            <p class="login-form-kicker">Research terminal</p>
-            <h2>Enter the desk password</h2>
-          </div>
           <label for="password">
-            <span>Firm password</span>
+            <span>Password</span>
             <input
               id="password"
               name="password"
@@ -43,15 +30,9 @@
             >
           </label>
           <p id="loginError" class="login-error" role="alert" aria-live="polite"></p>
-          <button id="loginSubmit" type="submit">Open terminal <span aria-hidden="true">→</span></button>
-          <p class="login-note">Sessions expire automatically. Access is read-only unless a terminal feature explicitly says otherwise.</p>
+          <button id="loginSubmit" type="submit">Enter <span aria-hidden="true">→</span></button>
         </form>
       </section>
-
-      <footer>
-        <span>Momentum Research Terminal</span>
-        <span>Hypothesis → test → survivor → live read</span>
-      </footer>
     </main>
     <script src="/login.js"></script>
   </body>

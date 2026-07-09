@@ -12,7 +12,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   error.textContent = "";
   submit.disabled = true;
-  submit.firstChild.textContent = "Checking access ";
+  submit.firstChild.textContent = "Checking ";
   try {
     const response = await fetch("/auth/login", {
       method: "POST",
@@ -26,6 +26,6 @@ form.addEventListener("submit", async (event) => {
     error.textContent = reason.message || "Could not sign in.";
     password.select();
     submit.disabled = false;
-    submit.firstChild.textContent = "Open terminal ";
+    submit.firstChild.textContent = "Enter ";
   }
 });
