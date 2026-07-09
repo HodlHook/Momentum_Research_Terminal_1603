@@ -913,7 +913,10 @@ def api_today() -> dict[str, object]:
 
 
 def api_today_refresh() -> dict[str, object]:
-    trigger_live_refresh(force=True, force_smart_money=True)
+    if _FULL_REFRESH_ENABLED:
+        trigger_full_refresh("manual")
+    else:
+        trigger_live_refresh(force=True, force_smart_money=True)
     return api_today_full(refresh=False)
 
 
@@ -1486,14 +1489,6 @@ def _run_full_refresh_worker(reason: str, delay_seconds: int = 0) -> None:
     try:
         result["live_scan"] = _run_live_refresh_sync(force_smart_money=True)
 
-        if _FULL_REFRESH_ONCHAIN:
-            _set_full_refresh_step("on-chain allowlist")
-            result["onchain_allowlist"] = _sync_onchain_allowlist_sync(force=True)
-            _set_full_refresh_step("on-chain collection")
-            result["onchain"] = _refresh_onchain_approved_sync(
-                max_tokens=_FULL_REFRESH_ONCHAIN_MAX_TOKENS
-            )
-
         _set_full_refresh_step("evidence")
         result["evidence"] = _run_evidence_refresh_sync()
 
@@ -1514,6 +1509,17 @@ def _run_full_refresh_worker(reason: str, delay_seconds: int = 0) -> None:
             "sample": sample if isinstance(sample, dict) else {},
             "note": calibration.get("note") if isinstance(calibration, dict) else None,
         }
+
+        if _FULL_REFRESH_ONCHAIN:
+            try:
+                _set_full_refresh_step("on-chain allowlist")
+                result["onchain_allowlist"] = _sync_onchain_allowlist_sync(force=True)
+                _set_full_refresh_step("on-chain collection")
+                result["onchain"] = _refresh_onchain_approved_sync(
+                    max_tokens=_FULL_REFRESH_ONCHAIN_MAX_TOKENS
+                )
+            except Exception as exc:  # noqa: BLE001 - do not block positioning output
+                result["onchain"] = {"error": str(exc)}
     except Exception as exc:  # noqa: BLE001 - surfaced through status and logs
         error = f"{_full_refresh_state.get('step') or 'refresh'} failed: {exc}"
     finally:
@@ -1833,6 +1839,9 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/production-refresh/status":
             self._json(api_full_refresh_status())
+            return
+        if path == "/api/production-refresh/refresh":
+            self._json(trigger_full_refresh("manual"))
             return
         if path == "/api/coins":
             self._json(api_coins(_query_value(query, "strategy", "home_run_retest_05")))
