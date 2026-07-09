@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: qualla-terminal
+    name: momentum-research-terminal
     runtime: docker
     region: frankfurt
     plan: starter
