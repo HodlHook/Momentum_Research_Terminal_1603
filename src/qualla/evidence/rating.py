@@ -37,8 +37,8 @@ class BaseRateInput:
     failure_probability: float
     calibration_version: str | None
     reliability: float
-    production: bool = True
-    released: bool = True
+    production: bool = False
+    released: bool = False
 
     def __post_init__(self) -> None:
         probability = _finite(self.failure_probability, "failure_probability")
@@ -57,8 +57,8 @@ def rate_evidence(
     base_failure_probability: float | None = None,
     base_calibration_version: str | None = None,
     base_calibration_reliability: float = 0.0,
-    base_is_production: bool = True,
-    base_is_released: bool = True,
+    base_is_production: bool = False,
+    base_is_released: bool = False,
     registry_version: str = DEFAULT_REGISTRY_VERSION,
     rating_policy_version: str = RATING_POLICY_VERSION,
     group_caps: Mapping[str, float] = GROUP_CAPS,

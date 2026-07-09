@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Qualla Research Terminal</title>
+    <title>Momentum Research Terminal</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Display&family=Schibsted+Grotesk:ital,wght@0,400..900;1,400..900&display=swap" rel="stylesheet">
@@ -13,184 +13,98 @@
     <main class="terminal-shell">
       <header class="masthead">
         <div class="nameplate">
-          <p class="kicker">Momentum Desk · Crypto Perps</p>
-          <h1 class="wordmark">Qualla</h1>
-        </div>
-        <div class="masthead-meta">
-          <p class="masthead-tagline">Qullamaggie-style breakout research</p>
-          <div class="masthead-session">
-            <p id="editionDate" class="masthead-edition"></p>
-            <button id="logoutButton" class="masthead-logout" type="button" hidden>Sign out</button>
-          </div>
+          <p class="kicker">Momentum Research Terminal</p>
         </div>
         <nav class="view-tabs" aria-label="Terminal view">
-          <button id="todayViewButton" class="view-tab active" type="button">Today</button>
-          <button id="storyViewButton" class="view-tab" type="button">Strategy</button>
-          <button id="chartViewButton" class="view-tab" type="button">Charts</button>
-          <button id="evidenceViewButton" class="view-tab" type="button">Evidence</button>
-          <button id="chatViewButton" class="view-tab" type="button">Helper</button>
-          <button id="screenerViewButton" class="view-tab" type="button">HL Screener</button>
-          <button id="newsViewButton" class="view-tab" type="button">News <span class="tab-badge">soon</span></button>
+          <button id="todayViewButton" class="view-tab active" type="button">Setups</button>
+          <button id="storyViewButton" class="view-tab" type="button">Playbook</button>
+          <button id="chartViewButton" class="view-tab" type="button">Trade Charts</button>
+          <div class="view-menu">
+            <button id="researchMenuButton" class="view-tab view-menu-trigger" type="button" aria-haspopup="true" aria-expanded="false">
+              Research <span aria-hidden="true">▾</span>
+            </button>
+            <div id="researchMenu" class="view-menu-list" role="menu" hidden>
+              <button id="evidenceViewButton" class="view-menu-item" type="button" role="menuitem">Evidence Ratings</button>
+              <button id="screenerViewButton" class="view-menu-item" type="button" role="menuitem">Market Screener</button>
+              <button id="onchainViewButton" class="view-menu-item" type="button" role="menuitem">On-chain Analysis</button>
+              <button id="positioningViewButton" class="view-menu-item" type="button" role="menuitem">Positioning</button>
+            </div>
+          </div>
         </nav>
+        <div class="masthead-session">
+          <p id="editionDate" class="masthead-edition"></p>
+          <button id="logoutButton" class="masthead-logout" type="button" hidden>Sign out</button>
+        </div>
       </header>
 
       <div class="terminal-body">
-      <button id="railExpand" class="rail-expand" type="button" aria-label="Show filters" hidden>
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      </button>
-      <aside class="side-rail">
-        <div class="rail-head">
-          <span class="rail-title">Filters</span>
-          <button id="railCollapse" class="rail-toggle" type="button" aria-label="Collapse filters" aria-expanded="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-          </button>
-        </div>
-
-        <section class="control-stack" aria-label="Chart controls">
-          <button id="filterToggle" class="filter-toggle" type="button" aria-expanded="false" aria-controls="filterBody">
-            <span>History &amp; filters</span>
-            <span class="filter-toggle-hint">browse past trades</span>
-          </button>
-          <div id="filterBody" class="filter-body" hidden>
-            <label>
-              <span>Strategy</span>
-              <select id="strategySelect"></select>
-            </label>
-            <label>
-              <span>Coin</span>
-              <select id="coinSelect"></select>
-            </label>
-            <label>
-              <span>Signal Day</span>
-              <div class="date-field">
-                <input id="dayInput" type="date">
-                <button id="calendarToggle" type="button" aria-label="Open signal calendar">Days</button>
-              </div>
-            </label>
-            <div id="signalCalendar" class="signal-calendar" hidden>
-              <div class="calendar-head">
-                <button id="calendarPrev" type="button" aria-label="Previous month">Prev</button>
-                <strong id="calendarTitle"></strong>
-                <button id="calendarNext" type="button" aria-label="Next month">Next</button>
-              </div>
-              <div class="calendar-weekdays" aria-hidden="true">
-                <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
-              </div>
-              <div id="calendarGrid" class="calendar-grid"></div>
-            </div>
-            <div class="button-row">
-              <button id="prevDayButton" type="button">Prev</button>
-              <button id="nextDayButton" type="button">Next</button>
-              <button id="resetButton" type="button">Latest</button>
-            </div>
-          </div>
-        </section>
-
-        <section class="metric-grid" aria-label="Strategy metrics">
-          <div>
-            <span>Trades</span>
-            <strong id="metricTrades">0</strong>
-          </div>
-          <div>
-            <span>Win</span>
-            <strong id="metricWin">0%</strong>
-          </div>
-          <div>
-            <span>Exp</span>
-            <strong id="metricExp">0R</strong>
-          </div>
-          <div>
-            <span>PF</span>
-            <strong id="metricPf">0</strong>
-          </div>
-          <div class="metric-ev" title="Adjusted EV = raw EV per trade discounted by sample-size confidence. Verdict against the +0.20R minimum edge threshold.">
-            <span>Adj EV / trade</span>
-            <strong id="metricEv">0R</strong>
-            <small id="metricEvVerdict" class="ev-badge">—</small>
-          </div>
-        </section>
-
-        <section class="daily-panel">
-          <div class="section-head">
-            <h2>Daily Tape</h2>
-            <span id="dailyCount">0</span>
-          </div>
-          <div id="dailyList" class="daily-list"></div>
-        </section>
-      </aside>
 
       <section id="todayView" class="workbench terminal-view today-view">
         <header class="top-bar">
           <div>
             <p class="eyebrow">Live scan · recomputed on load</p>
-            <h2>Today's Setups</h2>
+            <h2>Setups</h2>
           </div>
           <div class="today-actions">
             <span id="todayMeta" class="trade-chip">Scanning…</span>
             <button id="todayRefresh" type="button">Refresh data</button>
           </div>
+          <p class="view-lede">Today's nominations, recomputed on load: charts whose structure matches the tested setups. Each card carries the trade skeleton — trigger, invalidation, target, reward-to-risk — plus the context around it. A card is a candidate to interrogate, not a trade to take.</p>
         </header>
 
         <section class="today-grid">
           <div class="table-panel today-candidates">
             <div class="section-head">
-              <h2>Found Trades</h2>
+              <h2>Potential trades</h2>
               <span id="todayCount">0</span>
             </div>
             <div id="todayList" class="today-list"></div>
           </div>
 
-          <div class="table-panel today-strats">
+          <div class="table-panel today-positioning">
             <div class="section-head">
-              <h2>Strategy Performance</h2>
-              <span id="stratCount">0</span>
+              <h2>Positioning read</h2>
+              <button id="todayPositioningOpen" class="ghost-button" type="button">Open Positioning</button>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="The strategy or rule variant being scored. Hover a row's name to see a one-line description of what it trades.">Strategy</span></th>
-                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Number of completed backtested trades in this strategy's sample. Larger samples make every statistic below more reliable.">Trades</span></th>
-                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Win rate: the share of trades that closed positive. A high win rate alone does not guarantee a positive edge — check Adj EV.">Win</span></th>
-                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Sum of every trade result in R (risk multiples). 1R is the initial risk per trade. Positive means the strategy was net profitable over the whole sample.">Total R</span></th>
-                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Profit factor: gross winning R divided by gross losing R. Above 1.0 is profitable; 1.5 or more is strong.">PF</span></th>
-                    <th><span class="screener-help-anchor" tabindex="0" data-screener-help="Adjusted expected value per trade in R: P(win)×AvgWin − P(loss)×AvgLoss, then discounted by a sample-size confidence factor. Green = positive edge above the +0.20R threshold, amber = marginal, red = no edge.">Adj EV</span></th>
-                  </tr>
-                </thead>
-                <tbody id="stratPerfTable"></tbody>
-              </table>
-            </div>
+            <div id="todayPositioning" class="positioning-readout today-positioning-body">Loading positioning read…</div>
           </div>
         </section>
       </section>
 
       <section id="storyView" class="workbench terminal-view story-view" hidden>
-        <header class="top-bar story-top-bar">
+        <header class="top-bar">
           <div>
-            <p class="eyebrow">Research lineage · rules before discretion</p>
-            <h2>How the Edge Was Built</h2>
+            <p class="eyebrow">Research record · failures listed first</p>
+            <h2>The Research Record</h2>
           </div>
-          <span class="trade-chip">Hypothesis → test → survivor → live read</span>
         </header>
 
-        <section class="story-tree" aria-labelledby="storyTreeTitle">
+        <div class="story-layout">
+          <nav id="storyNav" class="story-nav" aria-label="Strategy article sections">
+            <span>On this page</span>
+          </nav>
+          <article id="storyContent" class="story-prose" aria-live="polite">
+            <p class="story-loading">Loading the research narrative…</p>
+          </article>
+
+          <section class="story-tree" aria-labelledby="storyTreeTitle">
           <div class="story-tree-head">
             <p class="eyebrow">Strategy tree</p>
             <h2 id="storyTreeTitle">One observation, tested in four directions</h2>
           </div>
-          <div class="strategy-lineage" role="img" aria-label="Qullamaggie momentum breakout led to a mirrored breakdown short, then home-run weak-bear and late-bear 10MA-failure variants, with the evidence engine layered across live decisions.">
+          <div class="strategy-lineage" role="img" aria-label="A momentum breakout led to a mirrored breakdown short, then home-run weak-bear and late-bear 10MA-failure variants, with on-chain smart money and positioning intelligence informing the live decision alongside screener context and evidence.">
             <article class="lineage-node">
               <span>01 · Origin</span>
               <strong>Momentum breakout</strong>
               <p>Fast first leg, controlled base, pressure at a front line.</p>
             </article>
-            <span class="lineage-arrow" aria-hidden="true">→</span>
+            <span class="lineage-connector" aria-hidden="true"></span>
             <article class="lineage-node">
               <span>02 · Mirror</span>
               <strong>Breakdown short</strong>
               <p>The same structure inverted around support and weakness.</p>
             </article>
-            <span class="lineage-arrow" aria-hidden="true">→</span>
+            <span class="lineage-split" aria-hidden="true"><span></span></span>
             <div class="lineage-branch">
               <article class="lineage-node">
                 <span>03A · Right tail</span>
@@ -203,38 +117,40 @@
                 <p>BTC firms; the weak coin bounces, fails, and rolls over.</p>
               </article>
             </div>
-            <span class="lineage-arrow" aria-hidden="true">→</span>
+            <span class="lineage-join" aria-hidden="true"><span></span></span>
             <article class="lineage-node lineage-node-final">
-              <span>04 · Decision layer</span>
-              <strong>Evidence-rated setup</strong>
-              <p>Structure, venue pressure, contradictions, and confidence kept separate.</p>
+              <span>04 · Live decision layer</span>
+              <strong>Smart money + positioning</strong>
+              <p>Structure nominates; flow, positioning, and evidence inform the call. The trader decides — and "no trade" is a valid answer.</p>
             </article>
           </div>
         </section>
-
-        <div class="story-layout">
-          <nav id="storyNav" class="story-nav" aria-label="Strategy article sections">
-            <span>On this page</span>
-          </nav>
-          <article id="storyContent" class="story-prose" aria-live="polite">
-            <p class="story-loading">Loading the research narrative…</p>
-          </article>
         </div>
+
+        <section class="strategy-breakdown" aria-label="Per-strategy performance">
+          <div class="story-tree-head">
+            <p class="eyebrow">Every strategy · stats &amp; equity</p>
+            <h2>How each variant actually performed</h2>
+          </div>
+          <div id="strategyBreakdown" class="strategy-cards"></div>
+        </section>
       </section>
 
       <section id="chartView" class="workbench terminal-view">
         <header class="top-bar">
           <div>
-            <p id="strategyGroup" class="eyebrow">Survivors</p>
+            <p id="strategyGroup" class="eyebrow" title="Strategy group. Live: today's scan. Survivors: variants that passed validation and stay in the book. Research and Audit: tested variants kept for study. Portfolio: all strategies combined.">Survivors</p>
             <h2 id="chartTitle">Loading</h2>
           </div>
           <div id="selectedTrade" class="trade-chip">No trade selected</div>
+          <p class="view-lede">Full price history with every backtested trade marked in place: entries, exits, and the levels each setup keyed off. This is the audit trail — the statistics on the Playbook page and the trades on these charts have to tell the same story.</p>
         </header>
+        <nav id="chartCoinTabs" class="evidence-coin-tabs chart-coin-tabs" aria-label="Today's setups" hidden></nav>
 
         <div class="chart-stack">
           <div class="chart-toolbar">
             <div class="overlay-toggle" role="group" aria-label="Overlays">
-              <button id="btcOverlayToggle" class="scale-btn btc-toggle active" type="button" aria-pressed="true" title="Toggle BTC reference line — drag it up or down on the chart">BTC overlay</button>
+              <button id="btcOverlayToggle" class="scale-btn btc-toggle active" type="button" aria-pressed="true" title="Toggle the BTC reference line. Drag it up or down on the chart.">BTC overlay</button>
             </div>
             <div class="scale-toggle" role="group" aria-label="Price scale">
               <button id="scaleLinearButton" class="scale-btn active" type="button">Linear</button>
@@ -243,13 +159,77 @@
           </div>
           <section class="chart-panel">
             <canvas id="priceCanvas"></canvas>
+            <div id="chartEmpty" class="chart-empty" role="status" hidden>
+              <p class="eyebrow">No local candles</p>
+              <h3 id="chartEmptyTitle">No candle history</h3>
+              <p id="chartEmptyCopy"></p>
+              <button id="chartEmptyScreener" class="ghost-button" type="button">Open in Market Screener</button>
+            </div>
           </section>
+        </div>
+
+        <section class="metric-grid chart-metric-grid" aria-label="Selected strategy metrics">
+          <div title="Completed backtested trades in this selection.">
+            <span>Trades</span>
+            <strong id="metricTrades">0</strong>
+          </div>
+          <div title="Win rate: the share of trades that closed positive.">
+            <span>Win</span>
+            <strong id="metricWin">0%</strong>
+          </div>
+          <div title="Expectancy: the average R per trade across this selection.">
+            <span>Exp</span>
+            <strong id="metricExp">0R</strong>
+          </div>
+          <div title="Profit factor: gross winning R divided by gross losing R. Above 1.0 is profitable.">
+            <span>PF</span>
+            <strong id="metricPf">0</strong>
+          </div>
+          <div class="metric-ev" title="Adjusted EV = raw EV per trade discounted by sample-size confidence. Verdict against the +0.20R minimum edge threshold.">
+            <span>Adj EV / trade</span>
+            <strong id="metricEv">0R</strong>
+            <small id="metricEvVerdict" class="ev-badge">—</small>
+          </div>
+        </section>
+
+        <div class="chart-controls">
+          <p class="chart-selector-hint">Change Strategy to see this coin’s historical trades in each tested variant.</p>
+          <div class="chart-selectors">
+            <label>
+              <span>Strategy</span>
+              <select id="chartStrategySelect"></select>
+            </label>
+            <label>
+              <span>Coin</span>
+              <select id="chartCoinSelect"></select>
+            </label>
+            <div class="chart-day-control">
+              <label>
+                <span>Signal Day</span>
+                <div class="date-field">
+                  <input id="dayInput" type="date">
+                  <button id="calendarToggle" type="button" aria-label="Open signal calendar">Calendar</button>
+                </div>
+              </label>
+              <div id="signalCalendar" class="signal-calendar" hidden>
+                <div class="calendar-head">
+                  <button id="calendarPrev" type="button" aria-label="Previous month">Prev</button>
+                  <strong id="calendarTitle"></strong>
+                  <button id="calendarNext" type="button" aria-label="Next month">Next</button>
+                </div>
+                <div class="calendar-weekdays" aria-hidden="true">
+                  <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+                </div>
+                <div id="calendarGrid" class="calendar-grid"></div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <section class="bottom-grid">
           <div class="table-panel">
             <div class="section-head">
-              <h2 id="tradeTableTitle">Backtrades</h2>
+              <h2 id="tradeTableTitle">Backtested trades</h2>
               <span id="tradeCount">0</span>
             </div>
             <div class="table-wrap">
@@ -279,10 +259,10 @@
       </section>
 
       <section id="evidenceView" class="workbench terminal-view evidence-view" hidden aria-live="polite">
-        <header class="top-bar evidence-top-bar">
+        <header class="top-bar">
           <div>
             <p class="eyebrow">Persisted research · read only</p>
-            <h2>Evidence Ledger</h2>
+            <h2>Evidence Ratings</h2>
           </div>
           <div class="evidence-actions">
             <div id="evidenceMeta" class="trade-chip">Awaiting selection</div>
@@ -290,142 +270,67 @@
               Refresh evidence
             </button>
           </div>
+          <p class="view-lede">Independent per-module reads for the selected coin — what each check observed for and against the setup. There is deliberately no probability or score: none of these features cleared out-of-sample validation, so a headline number would be false precision. Read it as the argument against the chart before committing capital.</p>
         </header>
+        <nav id="evidenceCoinTabs" class="evidence-coin-tabs" aria-label="Today's setups" hidden></nav>
 
-        <section id="evidenceCollectorStatus" class="evidence-collector-status" aria-live="polite">
-          <div>
-            <span class="evidence-collector-label">Collector</span>
-            <strong>Checking recorder…</strong>
+        <div id="evidenceUnavailable" class="evidence-unavailable" role="status" aria-live="polite" hidden>
+          <div class="evidence-building-loader" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
           </div>
-          <p>Fresh Hyperliquid evidence is recorded while the Qualla UI server is open.</p>
-        </section>
-
-        <div id="evidenceUnavailable" class="evidence-unavailable" hidden>
-          <p class="eyebrow">Evidence not published</p>
-          <h3 id="evidenceUnavailableTitle">No persisted rating for this selection</h3>
-          <p id="evidenceUnavailableCopy">Evidence is optional. Chart research and setup detection remain unchanged.</p>
+          <p class="eyebrow">Evidence building</p>
+          <h3 id="evidenceUnavailableTitle">Building evidence for this setup</h3>
+          <p id="evidenceUnavailableCopy">The evidence engine is collecting and rebuilding the read in the background. Chart research remains available while this finishes.</p>
         </div>
 
         <div id="evidenceContent" class="evidence-content" hidden>
-          <section class="evidence-reading" aria-labelledby="evidenceReadingTitle">
-            <div class="evidence-meter">
-              <div class="evidence-meter-head">
-                <span id="evidenceReadingTitle" class="evidence-label">Final failure probability</span>
-                <strong id="evidenceProbability" class="evidence-meter-value">—</strong>
-                <span id="evidenceVerdict" class="evidence-meter-verdict">—</span>
-              </div>
-              <div id="evidenceMeterTrack" class="evidence-meter-track" role="img" aria-label="Failure probability versus base rate and coin-flip">
-                <span class="evidence-meter-mid" aria-hidden="true"></span>
-                <span id="evidenceMeterFill" class="evidence-meter-fill"></span>
-                <span id="evidenceMeterBase" class="evidence-meter-base" hidden><i>base</i></span>
-                <span id="evidenceMeterFinal" class="evidence-meter-final" aria-hidden="true"></span>
-              </div>
-              <div class="evidence-meter-scale" aria-hidden="true">
-                <span>0%</span><span>coin-flip 50%</span><span>100%</span>
-              </div>
-              <p id="evidenceProbabilityMode" class="evidence-meter-note">No compatible production calibration</p>
-            </div>
-
-            <div class="evidence-confidence">
-              <span class="evidence-label">Confidence</span>
-              <strong id="evidenceConfidence">—</strong>
-              <div class="evidence-confidence-bar" aria-hidden="true"><span id="evidenceConfidenceFill"></span></div>
-              <p id="evidenceVerdictNote">Awaiting persisted findings.</p>
-            </div>
-
-            <p id="evidenceSummary" class="evidence-summary"></p>
-          </section>
-
-          <section class="evidence-tornado-section" aria-labelledby="evidenceTornadoTitle">
-            <div class="section-head evidence-section-head">
-              <div>
-                <p class="eyebrow">Per-check contribution · log-likelihood</p>
-                <h2 id="evidenceTornadoTitle">Evidence balance</h2>
-              </div>
-              <span id="evidenceTornadoCount">0 checks</span>
-            </div>
-            <div class="evidence-tornado-legend" aria-hidden="true">
-              <span>&#9664; lowers failure odds</span>
-              <span>raises failure odds &#9654;</span>
-            </div>
-            <div id="evidenceTornado" class="evidence-tornado"></div>
-          </section>
-
-          <section class="evidence-board" aria-labelledby="evidenceBoardTitle">
-            <div class="section-head evidence-section-head evidence-board-head">
-              <div>
-                <p class="eyebrow">Research rank · provisional</p>
-                <h2 id="evidenceBoardTitle">Evidence board</h2>
-              </div>
-              <span id="evidenceBoardCount">0 ranked</span>
-            </div>
-            <p id="evidenceBoardNote" class="evidence-board-note">
-              Positive score means bounce-failure lean; negative score means hold-or-pump lean.
-            </p>
-            <div class="evidence-numberline-axis" aria-hidden="true">
-              <span>&#9664; run / hold lean</span>
-              <span>fail lean &#9654;</span>
-            </div>
-            <div id="evidenceNumberLine" class="evidence-numberline"></div>
-          </section>
-
-          <section class="evidence-ledger-grid">
-            <div class="evidence-ledger-panel">
-              <div class="section-head evidence-section-head">
-                <h2>Evidence ledger</h2>
-                <span id="evidenceLedgerCount">0 checks</span>
-              </div>
-              <div class="table-wrap evidence-table-wrap">
-                <table class="evidence-ledger-table">
-                  <thead>
-                    <tr>
-                      <th>Module</th>
-                      <th>Verdict</th>
-                      <th>Status</th>
-                      <th>Effective LLR</th>
-                      <th>Confidence</th>
-                      <th>Quality</th>
-                    </tr>
-                  </thead>
-                  <tbody id="evidenceLedger"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <aside class="evidence-group-panel" aria-labelledby="groupImpactTitle">
-              <div class="section-head evidence-section-head">
-                <h2 id="groupImpactTitle">Group impacts</h2>
-                <span id="evidenceGroupCount">0 groups</span>
-              </div>
-              <div id="evidenceGroups" class="evidence-group-list"></div>
-            </aside>
-          </section>
-
-          <section class="evidence-calibration" aria-labelledby="calibrationTitle">
-            <div class="section-head evidence-section-head">
-              <h2 id="calibrationTitle">Calibration state</h2>
-              <span id="evidenceCalibrationStatus">—</span>
-            </div>
-            <dl id="evidenceCalibrationList" class="evidence-calibration-list"></dl>
-          </section>
-
           <section class="evidence-modules-section" aria-labelledby="evidenceModulesTitle">
             <div class="section-head evidence-section-head">
-              <h2 id="evidenceModulesTitle">Module files</h2>
-              <span>Drivers · contradictions · missing data</span>
+              <h2 id="evidenceModulesTitle">Module reads</h2>
             </div>
             <div id="evidenceModules" class="evidence-modules"></div>
           </section>
+        </div>
+
+      </section>
+
+      <section id="onchainView" class="workbench terminal-view onchain-view" hidden aria-live="polite">
+        <header class="top-bar">
+          <div>
+            <p class="eyebrow">Nansen snapshots · approved contracts</p>
+            <h2>On-chain Analysis</h2>
+          </div>
+          <div class="onchain-actions">
+            <button id="onchainRefresh" class="ghost-button" type="button">Refresh approved tokens</button>
+          </div>
+          <p class="view-lede">Token cards for approved contracts, from cached Nansen snapshots: holder cohorts, supply concentration, market stats, and price. The question this page answers: who holds the supply behind a setup — concentrating in strong hands, or being distributed into the crowd.</p>
+        </header>
+
+        <div id="onchainUnavailable" class="onchain-unavailable" role="status" aria-live="polite" hidden>
+          <div class="evidence-building-loader" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+          <p class="eyebrow">No analysis yet</p>
+          <h3 id="onchainUnavailableTitle">No approved token snapshots</h3>
+          <p id="onchainUnavailableCopy">Approve contracts with QUALLA_ONCHAIN_TOKENS="SYMBOL:chain:address" or data/onchain/tokens.json, then refresh the approved set.</p>
+        </div>
+
+        <div id="onchainContent" class="onchain-content" hidden>
+          <div id="onchainCards" class="onchain-card-grid" aria-label="Approved token on-chain cards"></div>
         </div>
       </section>
 
       <section id="screenerView" class="workbench terminal-view screener-view" hidden>
         <header class="top-bar">
           <div>
-            <p class="eyebrow">Hyperliquid</p>
-            <h2>Relative Pressure</h2>
+            <p class="eyebrow">Hyperliquid · relative pressure</p>
+            <h2>Market Screener</h2>
           </div>
-          <div id="screenerMeta" class="trade-chip">Loading screener</div>
+          <p class="view-lede">Ranks the Hyperliquid universe by how each coin behaves when Bitcoin moves: leaders, names bid through weakness, and rallies that have already broken. The read that matters for shorts: BTC steady while a coin still cannot recover — relative weakness, not just a red day.</p>
         </header>
 
         <section class="screener-control-panel">
@@ -471,9 +376,22 @@
         </section>
 
         <section class="screener-stage" aria-label="Relative pressure map and decisions">
-          <section class="table-panel pressure-map-panel">
+          <section class="pressure-map-panel">
             <div class="section-head">
               <h2>Pressure Map</h2>
+              <form id="pressureSearchForm" class="pressure-search" role="search">
+                <input
+                  id="pressureSearch"
+                  class="pressure-search-input"
+                  type="search"
+                  list="pressureSearchList"
+                  placeholder="Search coin (e.g. SOL)…"
+                  aria-label="Search a coin in the pressure map"
+                  autocomplete="off"
+                >
+                <datalist id="pressureSearchList"></datalist>
+                <span id="pressureSearchHint" class="pressure-search-hint" aria-live="polite"></span>
+              </form>
               <div class="pressure-map-toolbar">
                 <span id="pressureMapCount">0</span>
                 <div class="pressure-map-tools" aria-label="Pressure map zoom controls">
@@ -486,19 +404,6 @@
             <div class="pressure-map-note">
               Left = fails BTC bounces. Right = joins BTC bounces. Top = holds when BTC is red. Wheel or buttons zoom; drag to move.
             </div>
-            <form id="pressureSearchForm" class="pressure-search" role="search">
-              <input
-                id="pressureSearch"
-                class="pressure-search-input"
-                type="search"
-                list="pressureSearchList"
-                placeholder="Search coin (e.g. SOL) — jump to its pressure read"
-                aria-label="Search a coin in the pressure map"
-                autocomplete="off"
-              >
-              <datalist id="pressureSearchList"></datalist>
-              <span id="pressureSearchHint" class="pressure-search-hint" aria-live="polite"></span>
-            </form>
             <div class="pressure-map-wrap">
               <canvas id="pressureMapCanvas" aria-label="Relative pressure scatter plot"></canvas>
               <div id="pressureMapTooltip" class="pressure-map-tooltip" hidden></div>
@@ -586,8 +491,7 @@
                     <li>Resil &gt; 0</li>
                     <li>RS &gt; 0</li>
                     <li>DD shallow</li>
-                    <li>Funding not insanely crowded</li>
-                    <li>OI/Vol not too extreme</li>
+                    <li>Funding and OI/Vol not too crowded</li>
                   </ul>
                 </div>
               </div>
@@ -664,7 +568,7 @@
             <details class="screener-read">
               <summary>How to read Leaders</summary>
               <div class="screener-read-body">
-                <p>Leaders are clean strength — the best overall relative-strength table.</p>
+                <p>Leaders are clean strength: the best overall relative-strength table.</p>
                 <p>It asks: “Which coins go up well with BTC, but do not get destroyed when BTC goes down?”</p>
                 <p>BTC up → coin participates. BTC down → coin resists. Volume is expanding.</p>
                 <p class="screener-read-verdict">= possible market leader</p>
@@ -694,94 +598,184 @@
         </section>
       </section>
 
-      <section id="chatView" class="workbench terminal-view chat-view" hidden>
-        <header class="top-bar chat-top-bar">
-          <div>
-            <p class="eyebrow">Claude · read-only Qualla tools</p>
-            <h2>Trading Helper</h2>
-          </div>
-          <div class="chat-status">
-            <span id="chatModel" class="trade-chip">Claude Opus 4.8</span>
-            <span id="chatConfigState" class="chat-config-state">Checking configuration…</span>
-          </div>
-        </header>
-
-        <section class="chat-stage">
-          <aside class="chat-context">
-            <div>
-              <p class="eyebrow">Fresh context</p>
-              <h3>Ask against the desk, not the open internet.</h3>
-              <p>
-                Each turn includes the strategy narrative and current on-disk
-                setups. Claude can read the same chart, screener, and evidence
-                functions exposed by Qualla MCP.
-              </p>
-            </div>
-            <div class="chat-starters" aria-label="Suggested questions">
-              <span>Start here</span>
-              <button type="button" data-chat-prompt="Rank today's setups and tell me what would make you pass on the top two.">Rank today’s setups</button>
-              <button type="button" data-chat-prompt="Compare the strongest leader with the most broken rally in today's scan.">Leader vs. broken rally</button>
-              <button type="button" data-chat-prompt="Explain the strategy lineage and which variants actually survived testing.">Explain the strategy tree</button>
-            </div>
-            <p class="chat-guardrail">
-              Decision support only. The helper cannot place orders, refresh
-              markets, or convert provisional evidence into certainty.
-            </p>
-          </aside>
-
-          <div class="chat-panel">
-            <div id="chatThread" class="chat-thread" aria-live="polite">
-              <article class="chat-message chat-message-assistant">
-                <span>Qualla helper</span>
-                <p>Give me a coin, a setup, or a decision you want challenged.</p>
-              </article>
-            </div>
-            <form id="chatForm" class="chat-composer">
-              <label for="chatInput">Question</label>
-              <textarea id="chatInput" rows="3" maxlength="6000" placeholder="What is the evidence against ZEC here?"></textarea>
-              <div>
-                <span id="chatHint">Enter to send · Shift+Enter for a new line</span>
-                <button id="chatSend" type="submit">Ask Claude <span aria-hidden="true">→</span></button>
-              </div>
-            </form>
-          </div>
-        </section>
-      </section>
-
-      <section id="newsView" class="workbench terminal-view news-view" hidden>
+      <section id="positioningView" class="workbench terminal-view positioning-view" hidden aria-live="polite">
         <header class="top-bar">
           <div>
-            <p class="eyebrow">Catalyst &amp; sentiment desk</p>
-            <h2>News &amp; Buzz <span class="news-soon-badge">Coming soon</span></h2>
+            <p class="eyebrow">Hyperliquid cohorts · COT-style engine</p>
+            <h2>Positioning</h2>
           </div>
+          <div class="positioning-actions">
+            <span id="positioningMeta" class="trade-chip">Loading…</span>
+            <button id="positioningRunRank" class="ghost-button" type="button" title="Runs the full positioning ranker against live Hyperliquid/HyperTracker data. Uses budgeted API calls and can take a couple of minutes.">Run rank</button>
+            <button id="positioningRunFlow" class="ghost-button" type="button" title="Recomputes cascade ladders, sweep scenarios, and contagion stress from the latest maps. Uses budgeted API calls.">Run flow</button>
+          </div>
+          <p class="view-lede">Who is positioned where on Hyperliquid — and what that arrangement would force: smart-money versus retail entries, liquidation fuel, stop and take-profit walls, cascade ladders, cross-margin contagion stress. Use it to judge whether a move has forced flow behind it, or whether the crowd is already on your side and the squeeze is the real risk.</p>
         </header>
 
-        <section class="news-coming-soon">
-          <p class="news-lede">
-            This will <strong>not</strong> be a generic headline feed for the coin you search.
-            It is being built as a catalyst and positioning desk that quantifies the
-            <em>buzz</em> around a name and tells you whether the tape is being set up or set down.
-          </p>
-          <div class="news-feature-grid">
-            <article class="news-feature-card">
-              <h3>Sentiment of the buzz</h3>
-              <p>Social and news sentiment scored over time — not just "is there news", but whether attention is building, fading, or euphoric, and how that lines up with price.</p>
-            </article>
-            <article class="news-feature-card">
-              <h3>Unlocks &amp; lockups</h3>
-              <p>Token unlock and lockup schedules surfaced against the setup, so a breakout into a supply cliff is flagged before you size into it.</p>
-            </article>
-            <article class="news-feature-card">
-              <h3>All relevant catalyst data</h3>
-              <p>Listings, funding shifts, and other scheduled events folded into one read, aligned to the same coins our scan and screener already track.</p>
-            </article>
+        <nav id="positioningTabs" class="evidence-coin-tabs positioning-tabs" aria-label="Positioning panels">
+          <button type="button" class="active" data-pane="map">Positioning Map</button>
+          <button type="button" data-pane="rankings">Rankings</button>
+          <button type="button" data-pane="flow">Flow Engine</button>
+          <button type="button" data-pane="calibration">Calibration</button>
+        </nav>
+
+        <div id="positioningUnavailable" class="evidence-unavailable positioning-unavailable" role="status" aria-live="polite" hidden>
+          <div class="evidence-building-loader" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
           </div>
-          <p class="news-footnote">
-            Goal: every decision here stays data-driven — sentiment and supply become measurable inputs, not vibes.
-          </p>
-        </section>
+          <p class="eyebrow">No positioning data</p>
+          <h3 id="positioningUnavailableTitle">No engine output yet</h3>
+          <p id="positioningUnavailableCopy">Run rank to build rankings and maps, then run flow for cascade and contagion analysis.</p>
+        </div>
+
+        <div id="positioningRankingsPane" class="positioning-pane" hidden>
+          <div class="positioning-grid">
+            <div class="table-panel positioning-rank-panel">
+              <div class="section-head">
+                <h2>Conviction rankings</h2>
+                <span id="positioningRankCount">0</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Coin</th>
+                      <th>Direction</th>
+                      <th>Conviction /100</th>
+                      <th>Coverage</th>
+                      <th>Top factor</th>
+                    </tr>
+                  </thead>
+                  <tbody id="positioningRankTable"></tbody>
+                </table>
+              </div>
+            </div>
+            <aside class="positioning-side">
+              <div class="table-panel">
+                <div class="section-head"><h2>BTC/ETH regime</h2></div>
+                <div id="positioningRegime" class="positioning-readout"></div>
+              </div>
+              <div class="table-panel">
+                <div class="section-head"><h2>Factor detail</h2></div>
+                <div id="positioningFactors" class="positioning-readout">Select a ranking row to see all factor contributions.</div>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <div id="positioningMapPane" class="positioning-pane">
+          <div class="positioning-controls">
+            <label>
+              <span>Coin</span>
+              <select id="positioningMapCoin"></select>
+            </label>
+            <span id="positioningMapChip" class="trade-chip"></span>
+          </div>
+          <p class="pane-explain">How to read this: the price chart shows where the book is committed. <strong>Pain levels</strong> are prices that would put the most open positions underwater; <strong>defense levels</strong> are prices where positions are being added to hold a line. <strong>Liquidation fuel</strong> is forced flow waiting at each price — if price gets there, those positions must close and push the move further. <strong>Stop / take-profit walls</strong> are clustered resting orders: stops accelerate a move through them, take-profits absorb it. A short thesis is strongest when fuel and stop walls sit just below the trigger; thin fuel means the move has to be earned without help.</p>
+          <div class="table-panel positioning-chart-panel">
+            <div class="section-head"><h2 id="positioningPriceTitle">Price with pain and defense levels</h2></div>
+            <canvas id="positioningPriceCanvas" class="positioning-canvas positioning-canvas-tall"></canvas>
+            <div id="positioningPriceLegend" class="positioning-legend"></div>
+          </div>
+          <div class="positioning-chart-row">
+            <div class="table-panel positioning-chart-panel">
+              <div class="section-head"><h2>Liquidation fuel ($M by price)</h2></div>
+              <canvas id="positioningFuelCanvas" class="positioning-canvas"></canvas>
+              <div id="positioningFuelLegend" class="positioning-legend"></div>
+            </div>
+            <div class="table-panel positioning-chart-panel">
+              <div class="section-head"><h2 id="positioningWallsTitle">Stop / take-profit walls ($M)</h2></div>
+              <canvas id="positioningWallsCanvas" class="positioning-canvas"></canvas>
+              <div id="positioningWallsLegend" class="positioning-legend"></div>
+            </div>
+          </div>
+          <div class="table-panel">
+            <div class="section-head"><h2>Readouts</h2></div>
+            <div id="positioningReadouts" class="positioning-readout"></div>
+          </div>
+        </div>
+
+        <div id="positioningFlowPane" class="positioning-pane" hidden>
+          <div class="positioning-controls">
+            <label>
+              <span>Coin</span>
+              <select id="positioningFlowCoin"></select>
+            </label>
+            <span id="positioningFlowChip" class="trade-chip"></span>
+          </div>
+          <p class="pane-explain">How to read this: the <strong>cascade ladder</strong> estimates the forced flow in $M waiting at each 0.5% price step — how one band of liquidations feeds the next. Tall consecutive bars mean a push into the first band can chain into a cascade; gaps mean it stalls. <strong>Sweep scenarios</strong> price what a push to a given level would trigger in stops, and <strong>contagion stress</strong> asks what a move in this coin does to correlated cross-margin books. These are scenario estimates, graded afterward against what actually happened — read them as sizing for what a move could set off, not as prediction.</p>
+          <div class="table-panel positioning-chart-panel">
+            <div class="section-head"><h2 id="positioningCascadeTitle">Cascade ladder ($M per 0.5% step)</h2></div>
+            <canvas id="positioningCascadeCanvas" class="positioning-canvas positioning-canvas-tall"></canvas>
+            <div id="positioningCascadeLegend" class="positioning-legend"></div>
+          </div>
+          <div class="positioning-chart-row">
+            <div class="table-panel">
+              <div class="section-head"><h2>Sweep scenarios</h2></div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Sweep trigger</th>
+                      <th>Stops $M</th>
+                      <th>Landing</th>
+                      <th>Class</th>
+                    </tr>
+                  </thead>
+                  <tbody id="positioningSweepTable"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="table-panel">
+              <div class="section-head"><h2>Contagion stress</h2></div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>BTC shock</th>
+                      <th>Breaches</th>
+                      <th>Top forced flows</th>
+                    </tr>
+                  </thead>
+                  <tbody id="positioningContagionTable"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="positioningCalPane" class="positioning-pane" hidden>
+          <div class="table-panel">
+            <div class="section-head"><h2>Calibration report</h2></div>
+            <div id="positioningCalibration" class="positioning-readout"></div>
+          </div>
+        </div>
+
+        <div id="positioningTooltip" class="positioning-tooltip" role="status" hidden></div>
       </section>
+
       </div>
+
+      <div id="shortcutHelp" class="shortcut-help" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" hidden>
+        <div class="shortcut-help-panel">
+          <div class="shortcut-help-head">
+            <h2>Keyboard shortcuts</h2>
+            <button id="shortcutHelpClose" class="ghost-button" type="button">Close</button>
+          </div>
+          <dl class="shortcut-help-list">
+            <div><dt>1 – 7</dt><dd>Switch view: Setups, Playbook, Trade Charts, Evidence, Screener, On-chain, Positioning</dd></div>
+            <div><dt>J / K</dt><dd>Next or previous setup coin on the Charts and Evidence views</dd></div>
+            <div><dt>/</dt><dd>Focus the coin search on the Market Screener</dd></div>
+            <div><dt>Esc</dt><dd>Close menus, popovers, and this panel</dd></div>
+            <div><dt>?</dt><dd>Show or hide this panel</dd></div>
+          </dl>
+        </div>
+      </div>
+      <footer class="app-footer">
+        <span>Built with <span class="footer-heart" aria-label="love" role="img">♥</span> by <a href="https://github.com/HodlHook" target="_blank" rel="noopener noreferrer">HodlHook</a></span>
+      </footer>
     </main>
 
     <script src="/app.js"></script>

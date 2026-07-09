@@ -61,6 +61,24 @@ def _compact_evidence(value: Any) -> dict[str, Any] | None:
     }
 
 
+def _compact_smart_money(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    return {
+        "status": value.get("status"),
+        "fetched_at": value.get("fetched_at"),
+        "window_hours": value.get("window_hours"),
+        "dominant": value.get("dominant"),
+        "buy_value_usd": value.get("buy_value_usd"),
+        "sell_value_usd": value.get("sell_value_usd"),
+        "gross_value_usd": value.get("gross_value_usd"),
+        "net_value_usd": value.get("net_value_usd"),
+        "trade_count": value.get("trade_count"),
+        "trader_count": value.get("trader_count"),
+        "exact_trades": list(value.get("markers") or [])[:12],
+    }
+
+
 def _compact_candidate(row: dict[str, Any]) -> dict[str, Any]:
     fields = [
         "coin",
@@ -87,6 +105,7 @@ def _compact_candidate(row: dict[str, Any]) -> dict[str, Any]:
     ]
     compact = {key: row.get(key) for key in fields}
     compact["hl_screener"] = _compact_hl(row.get("hl"))
+    compact["smart_money"] = _compact_smart_money(row.get("smart_money"))
     compact["evidence"] = _compact_evidence(row.get("evidence"))
     return compact
 
@@ -102,14 +121,14 @@ def today_context(limit: int = 25) -> dict[str, Any]:
         "status": "refreshing" if payload.get("refreshing") else "ready",
         "data_through": payload.get("data_through"),
         "scanned_at": payload.get("computed_at"),
-        "source": "hyperliquid-local-candles",
+        "source": "hyperliquid-local-candles+persisted-smart-money",
         "error": payload.get("error"),
         "total_count": len(candidates),
         "returned_count": min(len(candidates), bounded_limit),
         "setups": candidates[:bounded_limit],
         "interpretation": (
-            "Setup score describes pattern quality. HL screener and evidence are "
-            "separate reads; neither is permission to trade."
+            "Setup score describes pattern quality. Relative pressure, Smart Money "
+            "flow, and evidence are separate reads; none is permission to trade."
         ),
     }
 
@@ -155,6 +174,7 @@ def chart_levels_context(coin: str, strategy_id: str = "live_scan") -> dict[str,
             "from": candles[0].get("time") if candles else None,
             "through": candles[-1].get("time") if candles else None,
         },
+        "smart_money": _compact_smart_money(payload.get("smart_money")),
     }
 
 
@@ -290,6 +310,7 @@ def coin_context(coin: str) -> dict[str, Any]:
         "decision_order": [
             "Confirm trigger, stop, target, and liquidity.",
             "Read relative pressure versus BTC.",
+            "Check whether labeled Smart Money flow confirms or contradicts the setup.",
             "Challenge the setup with evidence drivers and contradictions.",
             "Inspect the chart before sizing.",
         ],

@@ -19,7 +19,106 @@ qualla collect --interval 1d --coins all
 qualla collect-binance --market futures --data-dir data/binance_futures --coins hyperliquid --interval 1d --days 2500
 qualla backtest --side both
 qualla scan --side both
+qualla positioning-rank            # rank today's candidates with positioning intelligence
+qualla positioning-map --coins BTC,ETH   # build forward-looking positioning maps
+qualla positioning-flow            # mechanical flow engine: cascades, sweeps, contagion
+qualla positioning-backfill        # fill forward returns + grade flow scenarios
+qualla positioning-calibrate       # report metric IC, direction performance, impact-k suggestions
+qualla positioning-watch           # rerun the flow engine on >2% BTC moves
 ```
+
+## Positioning Intelligence (Phases 1–3)
+
+`positioning-rank` scores the daily screener candidates long/short using
+trader-cohort positioning (HyperTracker), labeled smart-money perp flow
+(Nansen), and HLP/funding/liquidation mechanics (Hyperliquid native). It ranks
+candidates cross-sectionally against each other, logs every run to
+`data/positioning/positioning.db` for forward-testing, and writes
+`data/positioning/ranker_output.json`. Verified provider endpoints are pinned
+in `docs/positioning/endpoints.md`.
+
+```bash
+export HYPERTRACKER_API_KEY="..."   # or put the key in hypertrackerAPIkey.md
+export NANSEN_API_KEY="..."         # or nansenAPIkey.md
+qualla positioning-rank --candidates candidates.json   # omit to use reports/current_candidates.csv
+```
+
+Missing providers degrade to null metrics (weights renormalize; nothing is
+imputed) — the output's `coverage` field shows how much signal backed each
+call. HyperTracker free tier is 100 requests/day; a hard call budgeter refuses
+calls past 95 (`data/positioning/call_budget.json`). Optional alert hooks fire
+for conviction above the configured threshold when
+`QUALLA_POSITIONING_WEBHOOK_URL` or `QUALLA_TELEGRAM_BOT_TOKEN` +
+`QUALLA_TELEGRAM_CHAT_ID` are set. Tunables (cohort segment IDs, weights,
+thresholds, HLP vaults) live in `data/positioning/config.json`; weights stay
+equal until ~60 days of logged forward returns justify calibration — run
+`qualla positioning-backfill` daily (cron) to accumulate that log.
+
+Phase 2 adds, inside the same `positioning-rank` run:
+
+- **Positioning Maps** (`data/positioning/maps/<COIN>.json`, also in the
+  `maps` DB table) for BTC/ETH plus the top-ranked candidates: liquidation
+  fuel by price bin, resting stop/TP walls, retail pain lines and smart-money
+  defense lines (exact entry-basis from the full positions export), with
+  sweep-asymmetry / nearest-defense / underwater readouts. Maps older than 45
+  minutes flag stale via `map_is_stale`.
+- **BTC/ETH regime layer** (always-on, budget reserved before candidates):
+  `regime` in the output carries downside-fuel ratios and retail crowding;
+  when BTC fuel is stacked against a direction, alt conviction on that side is
+  multiplied by `regime_conviction_factor` (raw value kept as
+  `conviction_raw`). Caveat: HL-only sample — cross-exchange overlay is the
+  planned upgrade.
+- **Metrics 7–8**: `spot_perp_div` (Nansen SM spot netflow vs retail perp
+  crowd) and `weak_hands` (underwater-share differential of retail books).
+- **Carry-unwind detector**: the largest shorts are cross-checked against HL
+  spot balances; identified funding farmers are excluded from defense lines
+  and an expected perp-buy-back / spot-sell flow is emitted when funding flips
+  negative after a profitable trailing stretch (`carry` in the output).
+
+Phase 3 — `qualla positioning-flow` (run right after `positioning-rank` so HT
+exports are cached; rerun after >2% BTC moves) writes
+`data/positioning/flow_output.json`, embeds a `flow` section into each map
+file, and logs every prediction to the `flow_scenarios` table for the
+forward-test/calibration loop:
+
+- **Liquidation cascade ladders** (10.1): price walked in 0.5% steps both
+  directions using exact position-level liquidation prices; each step's
+  triggered notional is run through the impact model to classify
+  self-sustaining vs absorbed, yielding cascade start/terminal levels and
+  forced notional. ADL risk flags when in-range fuel exceeds 15% of OI.
+- **Market-impact model** (10.4, `impact.py`): square-root law
+  `dP% = k * sigma_daily * sqrt(Y/ADV)` with realized 30-day volatility from
+  local candles, a mandatory low/mid/high bracket, an L2-depth bootstrap
+  estimate, and per-coin `k` overrides (`impact_k_per_coin`) to calibrate once
+  logged cascade events accumulate.
+- **Stop-sweep scenarios** (10.5): resting stop shelves from the map walls
+  become if-thens — trigger price, stop-market flow, projected landing, and a
+  wick-reversal vs continuation classification depending on whether the
+  landing zone hits a smart-cohort defense band.
+The feedback loop closes the system: `positioning-backfill` also grades every
+logged flow scenario against realized candles (trigger touched within 7 days →
+continuation beyond the trigger; untriggered scenarios expire), and
+`positioning-calibrate` reports per-metric rank-IC vs forward returns,
+performance by ranked direction, and realized-vs-predicted impact ratios —
+suggesting weights (after 60 run days) and per-coin impact `k` (after 10
+realized events per coin) without ever mutating config. `positioning-watch`
+polls BTC and reruns the flow engine on >2% moves or a fixed interval.
+Identity resolution (spec section 5) runs inside every map build: unlabeled
+whale wallets get Nansen Profiler labels (`chain: all`), fresh wallets funded
+by labeled funds are reclassified as smart money in disguise, weekly perp-PnL
+leaderboard winners join the smart cohort, and all of it persists in
+`data/positioning/identity.json` so each wallet costs credits once.
+Excluded by choice: the CoinGlass cross-exchange overlay (needs a paid
+CoinGlass subscription; the regime layer notes its HL-only caveat instead).
+
+- **Cross-margin contagion** (10.2, `margin_model.py` versioned separately):
+  the largest multi-position cross-margin accounts visible in the mapped
+  coins' positions exports are re-margined under BTC/ETH ±3/5/10% shocks
+  (alts moved by beta); breaching accounts' full books aggregate into forced
+  flow per coin — surfacing coins hit purely via contagion. Account books come
+  from free HL `clearinghouseState` calls (cached 60 min), so this fits the
+  free HT tier; the trade-off is the universe only covers accounts trading
+  mapped coins.
 
 Run the research terminal locally:
 
@@ -73,6 +172,7 @@ server:
 
 ```bash
 export ANTHROPIC_API_KEY="..."
+export NANSEN_API_KEY="..."
 export QUALLA_CHAT_MODEL="claude-opus-4-8"
 export QUALLA_CHAT_MAX_TOKENS=2400
 qualla ui
@@ -80,6 +180,8 @@ qualla ui
 
 Each turn preloads the curated strategy Markdown and current setup snapshot.
 Claude can call the same six read-only Qualla functions exposed through MCP.
+Current coin context includes the persisted Smart Money summary and exact
+timestamp/price trades when available.
 Without `ANTHROPIC_API_KEY`, the page remains visible but its composer is
 disabled and `/api/chat` fails closed with HTTP 503.
 
@@ -120,6 +222,8 @@ qualla scan --side short --include-invalid
 - Funding history is collected only when `--with-funding` is used. If historical funding is missing, backtests fall back to the latest collected context funding rate and mark the report funding source as `latest_context`.
 - Market caps can be enriched with `qualla enrich-market-caps`, which uses CoinGecko `/coins/markets`. Free CoinGecko access may rate-limit; market-cap filters are optional and missing caps are reported as `unknown`.
 - For more reliable market-cap enrichment, set `COINGECKO_API_KEY` in your shell. The client will automatically use CoinGecko's Pro API root and send the key in the `x-cg-pro-api-key` header.
+- Smart Money perp activity is collected for each live setup and saved with the exact wallets, executions, direction, price, and notional used by the evidence engine.
+- The optional collector is configured through the server-side `NANSEN_API_KEY` environment variable. Local development also supports the ignored `nansenAPIkey.md` file; deployment should always use the environment variable.
 - Larger-sample crypto history can be collected from Binance public spot/futures klines with `qualla collect-binance`. Keep it in a separate data directory such as `data/binance_futures` so it does not mix with Hyperliquid-native candles.
 
 ## Reports

@@ -1,5 +1,6 @@
 .DS_Store
 .env
+nansenAPIkey.md
 .venv/
 .pytest_cache/
 **/__pycache__/
@@ -30,3 +31,6 @@ hl-screener/**
 !hl-screener/hl_out/
 !hl-screener/hl_out/**
 hl-screener/.hl_cache/
+hypertrackerAPI.md
+hypertrackerAPIkey.md
+HyperTUI/

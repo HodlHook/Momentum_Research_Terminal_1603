@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Protocol, Sequence, runtime_checkable
@@ -35,6 +36,9 @@ from .queries import (
     TradeSlice,
 )
 from .storage import EvidenceStore, datetime_from_epoch_ms, utc_epoch_ms
+from .storage import canonical_hash
+from .releases import calibration_release_scope
+from .contracts import CalibrationStatus
 
 
 UTC = timezone.utc
@@ -569,28 +573,101 @@ class SQLiteCalibrationRepository:
         return self._find("module", query.module_id, query)
 
     def _find(self, artifact_type: str, module_id: str | None, query: Any) -> Any | None:
-        clauses = [
-            "artifact_type = ?",
-            "publication_status = 'production'",
-            "revoked_at_ms IS NULL",
-            "published_at_ms <= ?",
-        ]
-        values: list[Any] = [artifact_type, utc_epoch_ms(query.calibration_as_of)]
+        clauses = ["artifact_type = ?", "revoked_at_ms IS NULL"]
+        values: list[Any] = [artifact_type]
         if module_id is not None:
             clauses.append("module_id = ?")
             values.append(module_id)
         with self.store.connection(read_only=True) as connection:
             rows = connection.execute(
                 """
-                SELECT payload_json
+                SELECT artifact_id, payload_json
                 FROM calibration_artifacts
                 WHERE """
                 + " AND ".join(clauses)
-                + " ORDER BY published_at_ms DESC, artifact_id",
+                + " ORDER BY artifact_id",
                 tuple(values),
             ).fetchall()
-        artifacts = [json.loads(row["payload_json"]) for row in rows]
-        return _newest_compatible(artifacts, query, base=artifact_type == "base_rate")
+        compatible: list[tuple[datetime, dict[str, Any]]] = []
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            if not _artifact_matches(
+                payload,
+                query,
+                base=artifact_type == "base_rate",
+            ):
+                continue
+            release = self.store.latest_calibration_release(
+                calibration_release_scope(payload),
+                as_of=query.calibration_as_of,
+            )
+            effective_at: datetime | None = None
+            if (
+                release is not None
+                and release["artifact_id"] == row["artifact_id"]
+                and release["artifact_hash"] == canonical_hash(payload)
+            ):
+                effective_at = release["released_at"]
+                payload = {
+                    **payload,
+                    "publication_status": "production",
+                    "published_at": effective_at,
+                    "release_action": release["action"],
+                    "release_approver": release["approver"],
+                }
+            if effective_at is None or effective_at > query.calibration_as_of:
+                continue
+            compatible.append((effective_at, payload))
+        if not compatible:
+            return None
+        compatible.sort(key=lambda item: (item[0], str(item[1].get("artifact_id"))), reverse=True)
+        if len(compatible) > 1 and compatible[0][0] == compatible[1][0]:
+            raise ValueError(
+                "multiple calibration artifacts share the same compatibility and release time"
+            )
+        return _CalibrationArtifactView(compatible[0][1])
+
+
+class _CalibrationArtifactView(Mapping[str, Any]):
+    """Mapping-compatible runtime view with score-to-LLR behavior."""
+
+    def __init__(self, payload: Mapping[str, Any]) -> None:
+        self._payload = dict(payload)
+
+    def __getitem__(self, key: str) -> Any:
+        return self._payload[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._payload)
+
+    def __len__(self) -> int:
+        return len(self._payload)
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self._payload[name]
+        except KeyError as exc:
+            raise AttributeError(name) from exc
+
+    @property
+    def calibration_status(self) -> CalibrationStatus:
+        return CalibrationStatus(str(self._payload.get("status")))
+
+    def log_likelihood_ratio(self, score: float | int) -> float:
+        value = float(score)
+        buckets = self._payload.get("buckets")
+        if not isinstance(buckets, Sequence) or isinstance(buckets, (str, bytes)):
+            raise ValueError("base-rate artifacts do not map scores to likelihood ratios")
+        for bucket in buckets:
+            if not isinstance(bucket, Mapping):
+                continue
+            upper = bucket.get("upper_bound")
+            if upper is None or value <= float(upper):
+                return float(bucket["log_likelihood_ratio"])
+        raise ValueError("calibration artifact has no usable score bucket")
+
+    score_to_llr = log_likelihood_ratio
+    predict_llr = log_likelihood_ratio
 
 
 class SQLiteCollectorHealthRepository:
@@ -779,38 +856,7 @@ def _newest_compatible(artifacts: Iterable[Any], query: Any, *, base: bool) -> A
             published = published_timestamp.to_pydatetime()
             if published > query.calibration_as_of:
                 continue
-        expected = {
-            "strategy_id": query.strategy_id,
-            "strategy_version": query.strategy_version,
-            "setup_side": query.setup_side,
-            "outcome_version": query.outcome_version,
-            "data_mode": _plain_value(query.data_mode),
-        }
-        if not base:
-            expected.update(
-                {
-                    "module_id": query.module_id,
-                    "module_version": query.module_version,
-                    "feature_version": query.feature_version,
-                    "feature_mask": query.feature_mask,
-                }
-            )
-        if query.analysis_interval is not None:
-            expected["analysis_interval"] = query.analysis_interval
-        artifact_compatibility = dict(payload.get("compatibility", {}))
-        if any(
-            _plain_value(
-                artifact_compatibility.get(key, payload.get(key))
-            )
-            != _plain_value(value)
-            for key, value in expected.items()
-        ):
-            continue
-        if any(
-            _plain_value(artifact_compatibility.get(key, payload.get(key)))
-            != _plain_value(value)
-            for key, value in getattr(query, "compatibility", {}).items()
-        ):
+        if not _artifact_matches(payload, query, base=base):
             continue
         compatible.append((published, artifact))
     if not compatible:
@@ -819,6 +865,43 @@ def _newest_compatible(artifacts: Iterable[Any], query: Any, *, base: bool) -> A
     if len(compatible) > 1 and compatible[0][0] == compatible[1][0]:
         raise ValueError("multiple calibration artifacts share the same compatibility and publication time")
     return compatible[0][1]
+
+
+def _artifact_matches(payload: Mapping[str, Any], query: Any, *, base: bool) -> bool:
+    expected = {
+        "strategy_id": query.strategy_id,
+        "strategy_version": query.strategy_version,
+        "setup_side": query.setup_side,
+        "outcome_version": query.outcome_version,
+        "data_mode": _plain_value(query.data_mode),
+    }
+    if not base:
+        expected.update(
+            {
+                "module_id": query.module_id,
+                "module_version": query.module_version,
+                "feature_version": query.feature_version,
+                "feature_mask": query.feature_mask,
+            }
+        )
+    if query.analysis_interval is not None:
+        expected["analysis_interval"] = query.analysis_interval
+    if query.market_regime is not None:
+        expected["market_regime"] = query.market_regime
+    artifact_compatibility = dict(payload.get("compatibility", {}))
+    if any(
+        _plain_value(artifact_compatibility.get(key, payload.get(key)))
+        != _plain_value(value)
+        for key, value in expected.items()
+    ):
+        return False
+    if any(
+        _plain_value(artifact_compatibility.get(key, payload.get(key)))
+        != _plain_value(value)
+        for key, value in getattr(query, "compatibility", {}).items()
+    ):
+        return False
+    return True
 
 
 def _artifact_mapping(artifact: Any) -> dict[str, Any]:

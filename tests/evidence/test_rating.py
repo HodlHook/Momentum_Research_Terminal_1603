@@ -38,11 +38,18 @@ def test_finalization_applies_quality_freshness_reliability_once_and_module_cap(
             data_quality={"score": 0.5},
         ),
         module_cap=0.7,
+        artifact_released=True,
     )
     rating = rate_evidence(
         _context(),
         (finding,),
-        base_rate=BaseRateInput(0.4, "base-v1", 0.8),
+        base_rate=BaseRateInput(
+            0.4,
+            "base-v1",
+            0.8,
+            production=True,
+            released=True,
+        ),
     )
 
     assert finding.log_likelihood_ratio == pytest.approx(0.7)
@@ -78,7 +85,13 @@ def test_zero_modules_returns_calibrated_base_rate() -> None:
     rating = rate_evidence(
         _context(),
         (),
-        base_rate=BaseRateInput(0.4, "base-v1", 0.83),
+        base_rate=BaseRateInput(
+            0.4,
+            "base-v1",
+            0.83,
+            production=True,
+            released=True,
+        ),
     )
 
     assert rating.status == RatingStatus.AVAILABLE
@@ -94,7 +107,13 @@ def test_evidence_adjusts_log_odds_and_uses_evidence_verdict() -> None:
     rating = rate_evidence(
         _context(),
         (finding,),
-        base_rate=BaseRateInput(0.4, "base-v1", 0.8),
+        base_rate=BaseRateInput(
+            0.4,
+            "base-v1",
+            0.8,
+            production=True,
+            released=True,
+        ),
     )
     expected = 1.0 / (1.0 + math.exp(-(math.log(0.4 / 0.6) + 0.4)))
 
@@ -105,7 +124,13 @@ def test_evidence_adjusts_log_odds_and_uses_evidence_verdict() -> None:
 
 
 def test_provisional_findings_leave_probability_unchanged_but_change_confidence() -> None:
-    base = BaseRateInput(0.4, "base-v1", 0.8)
+    base = BaseRateInput(
+        0.4,
+        "base-v1",
+        0.8,
+        production=True,
+        released=True,
+    )
     without_findings = rate_evidence(_context(), (), base_rate=base)
     provisional = finalize_finding(
         _finding(
@@ -116,6 +141,7 @@ def test_provisional_findings_leave_probability_unchanged_but_change_confidence(
             data_quality={"score": 0.5},
         ),
         module_cap=0.7,
+        artifact_released=True,
     )
     with_provisional = rate_evidence(_context(), (provisional,), base_rate=base)
 
@@ -140,6 +166,24 @@ def test_missing_or_provisional_base_has_no_production_probability() -> None:
     assert provisional.probability_mode == ProbabilityMode.PROVISIONAL
     assert provisional.failure_probability is None
     assert provisional.verdict == EvidenceVerdict.INSUFFICIENT_EVIDENCE
+
+
+def test_unreleased_defaults_fail_closed() -> None:
+    finding = finalize_finding(
+        _finding(raw_log_likelihood_ratio=0.6),
+        module_cap=0.7,
+    )
+    rating = rate_evidence(
+        _context(),
+        (finding,),
+        base_rate=BaseRateInput(0.4, "candidate-base-v1", 0.8),
+    )
+
+    assert finding.log_likelihood_ratio == 0.0
+    assert rating.status == RatingStatus.UNAVAILABLE
+    assert rating.probability_mode == ProbabilityMode.PROVISIONAL
+    assert rating.failure_probability is None
+    assert rating.checks_contributing == 0
 
 
 def test_confidence_discounts_correlated_available_checks() -> None:
@@ -170,6 +214,7 @@ def _finalized(module_id: str, group: str, raw_llr: float) -> EvidenceFinding:
             data_quality={"score": 1.0},
         ),
         module_cap=0.7,
+        artifact_released=True,
     )
 
 

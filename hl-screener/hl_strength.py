@@ -12,7 +12,7 @@ them by how they behave relative to BTC across up-moves and down-moves:
 
 NOTE ON SEMANTICS: Hyperliquid is perps. Open interest / funding = leveraged
 positioning, not spot accumulation. The "bid-in-bear" score is a perp-conviction
-proxy, not on-chain accumulation. Cross-check with spot/Nansen for the latter.
+proxy, not on-chain accumulation. Cross-check with spot holder flows for the latter.
 
 Only the official indexer serves meta+ctxs / candles / funding, so we hit
 api.hyperliquid.xyz/info directly. No API key needed (read-only public data).

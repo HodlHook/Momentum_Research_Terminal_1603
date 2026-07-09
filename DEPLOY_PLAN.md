@@ -80,7 +80,7 @@ Each item is independently shippable. We do them one at a time, top to bottom.
 
 ### Phase 6 — Deploy
 
-- Containerize, configure secrets (login secret, `ANTHROPIC_API_KEY`, `COINGECKO_API_KEY`),
+- Containerize, configure secrets (login secret, `ANTHROPIC_API_KEY`, `NANSEN_API_KEY`, `COINGECKO_API_KEY`),
   pick host, set up HTTPS + a refresh schedule for live data.
 
 ---

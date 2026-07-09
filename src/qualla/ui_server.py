@@ -6,6 +6,7 @@ import hmac
 import json
 import mimetypes
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -30,6 +31,7 @@ STATIC_DIR = Path(__file__).with_name("ui_static")
 HL_SCREENER_OUT_DIR = PROJECT_ROOT / "hl-screener" / "hl_out"
 LIVE_DATA_DIR = PROJECT_ROOT / "data"
 LIVE_REPORTS_DIR = PROJECT_ROOT / "reports" / "ui_live"
+ONCHAIN_TOKEN_REGISTRY_PATH = LIVE_DATA_DIR / "onchain" / "tokens.json"
 ALL_ID = "ALL"
 
 
@@ -134,6 +136,7 @@ _EVIDENCE_REFRESH_FUNDING_DAYS = _env_int(
     14,
     minimum=1,
 )
+_EVIDENCE_AUTO_REFRESH = _env_bool("QUALLA_EVIDENCE_AUTO_REFRESH", False)
 _EVIDENCE_COLLECT_BOOKS = _env_bool("QUALLA_EVIDENCE_COLLECT_BOOKS", True)
 _EVIDENCE_COLLECT_RECENT_TRADES = _env_bool("QUALLA_EVIDENCE_COLLECT_RECENT_TRADES", True)
 _HL_SCREENER_REFRESH_DAYS = 120
@@ -361,7 +364,310 @@ def _enrich_with_hl(candidates: list[dict[str, object]]) -> list[dict[str, objec
     reads = _hl_reads()
     for row in candidates:
         info = reads.get(str(row.get("coin")))
-        row["hl"] = info  # None when the coin is not on the HL screener
+        row["hl"] = info  # None when the coin is not on the market screener
+    return candidates
+
+
+def _smart_money_payload(
+    snapshot: dict[str, object] | None,
+    *,
+    include_markers: bool = False,
+) -> dict[str, object] | None:
+    if not snapshot:
+        return None
+    keys = (
+        "schema_version",
+        "symbol",
+        "status",
+        "fetched_at",
+        "last_attempt_at",
+        "window_hours",
+        "dominant",
+        "buy_value_usd",
+        "sell_value_usd",
+        "gross_value_usd",
+        "net_value_usd",
+        "flow_imbalance",
+        "buy_count",
+        "sell_count",
+        "unknown_count",
+        "trade_count",
+        "trader_count",
+        "latest_trade_at",
+        "error",
+    )
+    payload = {key: snapshot.get(key) for key in keys}
+    payload["markers"] = list(snapshot.get("markers") or []) if include_markers else []
+    return payload
+
+
+def _approved_onchain_tokens() -> dict[str, dict[str, str]]:
+    tokens: dict[str, dict[str, str]] = {}
+
+    def add(symbol: object, chain: object, address: object) -> None:
+        normalized = str(symbol or "").strip().upper()
+        normalized_chain = str(chain or "").strip().lower()
+        normalized_address = str(address or "").strip()
+        if not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,19}", normalized):
+            return
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{1,31}", normalized_chain):
+            return
+        if (
+            not normalized_address
+            or len(normalized_address) > 128
+            or any(character.isspace() for character in normalized_address)
+        ):
+            return
+        tokens[normalized] = {
+            "chain": normalized_chain,
+            "token_address": normalized_address,
+        }
+
+    # Auto-resolved tokens (from the daily scan) go in first so that any manual
+    # env/tokens.json entry for the same symbol overrides them.
+    try:
+        from .onchain_registry import load_resolved_tokens
+
+        for symbol, identity in load_resolved_tokens(ONCHAIN_TOKEN_REGISTRY_PATH.parent).items():
+            add(symbol, identity.get("chain"), identity.get("token_address"))
+    except Exception:  # pragma: no cover - defensive: auto-resolution is optional
+        pass
+
+    for item in os.getenv("QUALLA_ONCHAIN_TOKENS", "").split(","):
+        parts = [part.strip() for part in item.split(":", 2)]
+        if len(parts) == 3:
+            add(parts[0], parts[1], parts[2])
+
+    try:
+        payload = json.loads(ONCHAIN_TOKEN_REGISTRY_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        payload = None
+    if isinstance(payload, dict):
+        source = payload.get("tokens", payload)
+        if isinstance(source, dict):
+            for symbol, value in source.items():
+                if isinstance(value, dict):
+                    add(
+                        symbol,
+                        value.get("chain"),
+                        value.get("token_address") or value.get("address"),
+                    )
+        elif isinstance(source, list):
+            for value in source:
+                if isinstance(value, dict):
+                    add(
+                        value.get("symbol"),
+                        value.get("chain"),
+                        value.get("token_address") or value.get("address"),
+                    )
+    elif isinstance(payload, list):
+        for value in payload:
+            if isinstance(value, dict):
+                add(
+                    value.get("symbol"),
+                    value.get("chain"),
+                    value.get("token_address") or value.get("address"),
+                )
+
+    return tokens
+
+
+_onchain_sync_lock = threading.Lock()
+_onchain_sync_state: dict[str, object] = {"running": False, "last_attempt": 0.0}
+_ONCHAIN_SYNC_THROTTLE_S = 900
+
+
+def trigger_onchain_allowlist_sync(force: bool = False) -> None:
+    """Resolve the current live-scan candidates to on-chain contracts.
+
+    Runs in the background (CoinGecko lookups + disk cache), throttled so a busy
+    Today view doesn't hammer the resolver. Never blocks the request path and
+    never spends Nansen credits — it only grows the approved-token allowlist so
+    resolvable candidates appear as cards; collection stays behind Refresh.
+    """
+    should_start = False
+    with _onchain_sync_lock:
+        now = _time.time()
+        recent = now - float(_onchain_sync_state["last_attempt"]) < _ONCHAIN_SYNC_THROTTLE_S
+        if not _onchain_sync_state["running"] and (force or not recent):
+            _onchain_sync_state["running"] = True
+            _onchain_sync_state["last_attempt"] = now
+            should_start = True
+    if not should_start:
+        return
+
+    def _worker() -> None:
+        try:
+            from .onchain_registry import sync_allowlist
+
+            symbols = sorted(_live_candidate_subjects())
+            if symbols:
+                sync_allowlist(
+                    symbols,
+                    registry_dir=ONCHAIN_TOKEN_REGISTRY_PATH.parent,
+                    force=force,
+                )
+        except Exception:  # pragma: no cover - defensive background isolation
+            pass
+        finally:
+            with _onchain_sync_lock:
+                _onchain_sync_state["running"] = False
+
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def api_onchain(
+    symbol: str,
+    *,
+    refresh: bool = False,
+    chain: str = "",
+    token_address: str = "",
+) -> dict[str, object]:
+    """Return approved Nansen Token God Mode cards."""
+
+    from .nansen import (
+        NansenClient,
+        analyze_token_dossier,
+        collect_token_dossier,
+        TOKEN_FLOW_LABELS,
+        load_token_store,
+    )
+
+    normalized = str(symbol or "").strip().upper()
+    if normalized and not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,19}", normalized):
+        raise ValueError("a valid token symbol is required")
+
+    store = load_token_store()
+    snapshots = {
+        str(key).strip().upper(): dict(value)
+        for key, value in (store.get("snapshots") or {}).items()
+        if str(key).strip() and isinstance(value, dict)
+    }
+    for key, identity in _approved_onchain_tokens().items():
+        snapshot = snapshots.setdefault(
+            key,
+            {
+                "schema_version": "qualla-onchain-token.snapshot/v1",
+                "symbol": key,
+                "status": "not_collected",
+                "fetched_at": None,
+                "flows": {},
+            },
+        )
+        snapshot.setdefault("chain", identity["chain"])
+        snapshot.setdefault("token_address", identity["token_address"])
+    targets = {
+        key: value
+        for key, value in snapshots.items()
+        if not normalized or key == normalized
+    }
+
+    request_count = 0
+    refreshed_symbols: list[str] = []
+    if refresh:
+        client = NansenClient(retries=1)
+        for key in sorted(targets):
+            current = targets[key]
+            saved_chain = str(current.get("chain") or "").strip().lower()
+            saved_address = str(current.get("token_address") or "").strip()
+            if not saved_chain or not saved_address:
+                continue
+            refreshed = collect_token_dossier(
+                key,
+                chain=saved_chain,
+                token_address=saved_address,
+                client=client,
+                force=True,
+                min_refresh_seconds=0,
+            )
+            snapshots[key] = dict(refreshed)
+            targets[key] = dict(refreshed)
+            request_count += int(refreshed.get("request_count") or 0)
+            refreshed_symbols.append(key)
+
+    def card_payload(key: str, snapshot: dict[str, object]) -> dict[str, object]:
+        token = analyze_token_dossier(snapshot)
+        identity = token.get("identity") if isinstance(token.get("identity"), dict) else {}
+        coverage = token.get("coverage") if isinstance(token.get("coverage"), dict) else {}
+        return {
+            "symbol": key,
+            "status": token.get("status") or snapshot.get("status") or "unavailable",
+            "token": token,
+            "token_identity": {
+                "chain": identity.get("chain") or snapshot.get("chain"),
+                "token_address": identity.get("token_address")
+                or snapshot.get("token_address"),
+                "required": not bool(
+                    (identity.get("chain") or snapshot.get("chain"))
+                    and (
+                        identity.get("token_address")
+                        or snapshot.get("token_address")
+                    )
+                ),
+            },
+            "updated_at": coverage.get("fetched_at") or snapshot.get("fetched_at"),
+        }
+
+    cards = [
+        card_payload(key, snapshots[key])
+        for key in sorted(snapshots)
+        if not normalized or key == normalized
+    ]
+    selected_card = cards[0] if cards else None
+    # Each flow label can span two pages now that history covers 180 days.
+    per_token_pro_credits = 12 + 2 * len(TOKEN_FLOW_LABELS)
+    return {
+        "schema_version": "onchain-analysis/v1",
+        "symbol": selected_card.get("symbol") if selected_card else normalized,
+        "status": selected_card.get("status") if selected_card else "not_collected",
+        "cards": cards,
+        "token": selected_card.get("token") if selected_card else analyze_token_dossier(None),
+        "token_identity": selected_card.get("token_identity") if selected_card else {
+            "chain": None,
+            "token_address": None,
+            "required": True,
+        },
+        "available_symbols": sorted(snapshots),
+        "request": {
+            "source_request_count": request_count,
+            "mode": "fresh" if refresh else "cached",
+            "maximum_rows": 200,
+            "refreshed_symbols": refreshed_symbols,
+            "credit_estimate": {
+                "per_token_pro": per_token_pro_credits,
+                "per_token_free": per_token_pro_credits * 10,
+                "pro": per_token_pro_credits * len(refreshed_symbols),
+                "free": per_token_pro_credits * 10 * len(refreshed_symbols),
+            },
+        },
+    }
+
+
+def _enrich_with_smart_money(
+    candidates: list[dict[str, object]],
+    *,
+    refresh: bool,
+    force: bool = False,
+) -> list[dict[str, object]]:
+    from .nansen import collect_smart_money, load_smart_money_snapshot
+
+    symbols = [
+        str(row.get("coin") or "").strip()
+        for row in candidates
+        if str(row.get("coin") or "").strip()
+    ]
+    if refresh:
+        snapshots = collect_smart_money(symbols, force=force)
+    else:
+        snapshots = {
+            symbol: snapshot
+            for symbol in symbols
+            for snapshot in [load_smart_money_snapshot(symbol)]
+            if snapshot is not None
+        }
+    for row in candidates:
+        symbol = str(row.get("coin") or "").strip().upper()
+        row["smart_money"] = _smart_money_payload(snapshots.get(symbol))
     return candidates
 
 
@@ -379,7 +685,7 @@ def _live_snapshot() -> dict[str, object]:
         }
 
 
-def _live_worker(pull: bool) -> None:
+def _live_worker(pull: bool, force_smart_money: bool = False) -> None:
     from . import cli
 
     error: str | None = None
@@ -419,6 +725,11 @@ def _live_worker(pull: bool) -> None:
             )
         )
         candidates = _enrich_with_hl(_read_live_candidates())
+        candidates = _enrich_with_smart_money(
+            candidates,
+            refresh=True,
+            force=force_smart_money,
+        )
         through = max((str(row.get("signal_time")) for row in candidates if row.get("signal_time")), default=None)
         with _live_lock:
             _live_state["candidates"] = candidates
@@ -426,7 +737,8 @@ def _live_worker(pull: bool) -> None:
             _live_state["data_through"] = through
             _live_state["pulled"] = pulled
             _live_state["error"] = error
-        trigger_evidence_refresh(force=True)
+        if _EVIDENCE_AUTO_REFRESH:
+            trigger_evidence_refresh(force=True)
     except Exception as exc:  # pragma: no cover - defensive
         with _live_lock:
             _live_state["error"] = f"scan failed: {exc}"
@@ -435,7 +747,11 @@ def _live_worker(pull: bool) -> None:
             _live_state["refreshing"] = False
 
 
-def trigger_live_refresh(force: bool = False) -> None:
+def trigger_live_refresh(
+    force: bool = False,
+    *,
+    force_smart_money: bool = False,
+) -> None:
     with _live_lock:
         if _live_state["refreshing"]:
             return
@@ -448,7 +764,11 @@ def trigger_live_refresh(force: bool = False) -> None:
             return
         _live_state["refreshing"] = True
         _live_state["_last_attempt"] = now
-    threading.Thread(target=_live_worker, args=(True,), daemon=True).start()
+    threading.Thread(
+        target=_live_worker,
+        args=(True, force_smart_money),
+        daemon=True,
+    ).start()
 
 
 def start_live_refresh_scheduler() -> None:
@@ -471,6 +791,7 @@ def _seed_live_from_disk() -> None:
     """On startup, surface the previous scan immediately (stale) while a fresh one runs."""
     try:
         candidates = _enrich_with_hl(_read_live_candidates())
+        candidates = _enrich_with_smart_money(candidates, refresh=False)
     except Exception:
         candidates = []
     if candidates:
@@ -488,55 +809,59 @@ def api_today() -> dict[str, object]:
 
 
 def api_today_refresh() -> dict[str, object]:
-    trigger_live_refresh(force=True)
+    trigger_live_refresh(force=True, force_smart_money=True)
     return api_today_full(refresh=False)
 
 
-def _live_evidence_by_subject() -> dict[str, dict[str, object]]:
-    """Compact evidence read per coin for the live-scan candidate set.
+def _candidate_spark(coin: str, bars: int = 30) -> list[float]:
+    """Recent daily closes for a candidate, for the card's mini price line.
 
-    Returns an empty map (never raises) so the Today view degrades gracefully
-    when evidence storage is absent or still warming up.
+    Returns at most ``bars`` closing prices (oldest→newest). Never raises: a
+    missing or unreadable candle file just yields an empty list so the card
+    simply renders without a chart.
     """
+    coin = (coin or "").strip()
+    if not coin:
+        return []
     try:
-        board = api_evidence_leaderboard(strategy_id="live_scan", limit=250)
-    except Exception:  # pragma: no cover - defensive: evidence is optional
-        return {}
-    out: dict[str, dict[str, object]] = {}
-    for row in list(board.get("fail", [])) + list(board.get("run", [])):
-        subject = str(row.get("subject") or "").strip()
-        if not subject or subject in out:
-            continue
-        out[subject] = {
-            "reading": row.get("reading"),
-            "research_score": row.get("research_score"),
-            "certainty": row.get("certainty"),
-            "summary": row.get("summary"),
-            "drivers": list(row.get("drivers") or [])[:3],
-            "contradictions": list(row.get("contradictions") or [])[:3],
-            "setup_id": row.get("setup_id"),
-        }
-    return out
+        candles = load_candles(coin, "1d", LIVE_DATA_DIR)
+    except Exception:  # pragma: no cover - defensive: candles are optional here
+        return []
+    if candles is None or candles.empty or "close" not in candles.columns:
+        return []
+    closes = pd.to_numeric(candles["close"], errors="coerce").dropna()
+    if closes.empty:
+        return []
+    return [round(float(value), 6) for value in closes.tail(bars).tolist()]
 
 
 def api_today_full(*, refresh: bool = True) -> dict[str, object]:
-    """Today snapshot with HL screener read + compact evidence joined per row.
+    """Today snapshot with market screener read + Smart Money joined per row.
 
     This is the at-a-glance home view: every setup carries its detection data,
-    the HL screener read (already attached as ``hl``), and an evidence summary,
-    so a trader can triage before drilling into Evidence/Screener/chart.
+    the market screener read (already attached as ``hl``), a recent price
+    sparkline, and the persisted Smart Money snapshot, so a trader can triage
+    before drilling into Evidence/Screener/chart.
     """
     if refresh:
         trigger_live_refresh(force=False)
+    # Keep the on-chain allowlist tracking today's resolvable candidates (free,
+    # background, throttled — no Nansen credits spent here).
+    trigger_onchain_allowlist_sync()
     snapshot = _live_snapshot()
-    evidence = _live_evidence_by_subject()
+    from .nansen import load_smart_money_store
+
+    smart_money_snapshots = load_smart_money_store().get("snapshots") or {}
     enriched = []
     for row in snapshot.get("candidates", []):
         merged = dict(row)
-        merged["evidence"] = evidence.get(str(merged.get("coin") or "").strip())
+        coin = str(merged.get("coin") or "").strip()
+        persisted_smart_money = smart_money_snapshots.get(coin.upper())
+        if isinstance(persisted_smart_money, dict):
+            merged["smart_money"] = _smart_money_payload(persisted_smart_money)
+        merged["spark"] = _candidate_spark(coin)
         enriched.append(merged)
     snapshot["candidates"] = enriched
-    snapshot["evidence_available"] = bool(evidence)
     return snapshot
 
 
@@ -576,7 +901,7 @@ def _evidence_collector_snapshot() -> dict[str, object]:
             "collect_books": _EVIDENCE_COLLECT_BOOKS,
             "collect_recent_trades": _EVIDENCE_COLLECT_RECENT_TRADES,
             "note": (
-                "Records fresh Hyperliquid evidence while the Qualla UI server is open. "
+                "Records fresh Hyperliquid evidence while the terminal server is open. "
                 "Historical trade-flow and order-book state before the recorder was running cannot be recreated."
             ),
         }
@@ -713,10 +1038,7 @@ def trigger_evidence_refresh(force: bool = False) -> dict[str, object]:
     with _evidence_refresh_lock:
         if not _evidence_refresh_state["refreshing"]:
             now = _time.time()
-            recently_refreshed = (
-                bool(_evidence_refresh_state["computed_at"])
-                and now - float(_evidence_refresh_state["_last_attempt"]) < _EVIDENCE_REFRESH_THROTTLE_S
-            )
+            recently_refreshed = now - float(_evidence_refresh_state["_last_attempt"]) < _EVIDENCE_REFRESH_THROTTLE_S
             if force or not recently_refreshed:
                 _evidence_refresh_state["refreshing"] = True
                 _evidence_refresh_state["started_at"] = datetime.now(timezone.utc).isoformat()
@@ -761,6 +1083,227 @@ def api_evidence_refresh_status() -> dict[str, object]:
     return _evidence_refresh_snapshot()
 
 
+# ---------- Positioning intelligence (cohort/COT-style engine) ----------
+# Read-only views over the artifacts the positioning engine writes to
+# data/positioning/ (ranker_output.json, flow_output.json, maps/*.json,
+# calibration_report.json), mirroring the HyperTUI panes.
+
+_positioning_refresh_lock = threading.Lock()
+_positioning_refresh_state: dict[str, object] = {
+    "running": False,
+    "kind": None,
+    "started_at": None,
+    "finished_at": None,
+    "ok": None,
+    "error": None,
+}
+
+
+def _positioning_dir() -> Path:
+    return LIVE_DATA_DIR / "positioning"
+
+
+def _read_positioning_json(path: Path) -> dict[str, object] | None:
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _positioning_refresh_snapshot() -> dict[str, object]:
+    with _positioning_refresh_lock:
+        return {key: value for key, value in _positioning_refresh_state.items()}
+
+
+def _positioning_mapped_coins() -> list[str]:
+    maps_dir = _positioning_dir() / "maps"
+    if not maps_dir.exists():
+        return []
+    return sorted(path.stem.upper() for path in maps_dir.glob("*.json"))
+
+
+def api_positioning_rankings() -> dict[str, object]:
+    output = _read_positioning_json(_positioning_dir() / "ranker_output.json")
+    if not output:
+        return {
+            "available": False,
+            "message": "No ranker output yet — run a positioning refresh (rank).",
+            "refresh": _positioning_refresh_snapshot(),
+        }
+    rankings = []
+    for row in output.get("rankings") or ():
+        if not isinstance(row, dict) or not row.get("coin"):
+            continue
+        rankings.append(
+            {
+                "coin": row.get("coin"),
+                "direction": row.get("direction"),
+                "conviction": row.get("conviction"),
+                "conviction_raw": row.get("conviction_raw"),
+                "regime_capped": bool(row.get("regime_capped")),
+                "coverage": row.get("coverage"),
+                "top_factors": list(row.get("top_factors") or ()),
+                "screener_hint": row.get("screener_hint") or {},
+            }
+        )
+    return {
+        "available": True,
+        "generated_at": output.get("generated_at"),
+        "rankings": rankings,
+        "regime": output.get("regime") or {},
+        "carry": output.get("carry") or {},
+        "call_budget": output.get("call_budget") or {},
+        "shared_errors": output.get("shared_errors") or [],
+        "refresh": _positioning_refresh_snapshot(),
+    }
+
+
+def _positioning_candles(coin: str, days: int) -> list[dict[str, object]]:
+    try:
+        frame = load_candles(coin, "1d", LIVE_DATA_DIR)
+    except Exception:
+        return []
+    if frame.empty or "time" not in frame.columns:
+        return []
+    frame = frame.copy()
+    frame["time"] = pd.to_datetime(frame["time"], utc=True)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    frame = frame[frame["time"] >= pd.Timestamp(cutoff)]
+    return [
+        {
+            "time": row["time"].strftime("%Y-%m-%d"),
+            "open": float(row["open"]),
+            "high": float(row["high"]),
+            "low": float(row["low"]),
+            "close": float(row["close"]),
+        }
+        for row in frame.to_dict("records")
+    ]
+
+
+def api_positioning_map(coin: str = "", days: int = 30) -> dict[str, object]:
+    coins = _positioning_mapped_coins()
+    selected = coin.strip().upper() or (coins[0] if coins else "")
+    if not selected or selected not in coins:
+        return {
+            "available": False,
+            "coins": coins,
+            "coin": selected,
+            "message": "No positioning map for this coin — run a positioning refresh (rank).",
+        }
+    payload = _read_positioning_json(_positioning_dir() / "maps" / f"{selected}.json")
+    if payload is None:
+        return {
+            "available": False,
+            "coins": coins,
+            "coin": selected,
+            "message": "Map file unreadable — rerun the positioning refresh (rank).",
+        }
+    from .positioning.map import map_is_stale
+
+    return {
+        "available": True,
+        "coins": coins,
+        "coin": selected,
+        "stale": bool(map_is_stale(payload)),
+        "map": payload,
+        "candles": _positioning_candles(selected, max(5, min(days, 120))),
+    }
+
+
+def api_positioning_flow(coin: str = "") -> dict[str, object]:
+    output = _read_positioning_json(_positioning_dir() / "flow_output.json")
+    if not output:
+        return {
+            "available": False,
+            "coins": [],
+            "message": "No flow output yet — run a positioning refresh (flow).",
+        }
+    ladders = output.get("cascade_ladders") or {}
+    coins = sorted(str(key).upper() for key in ladders)
+    selected = coin.strip().upper() or (coins[0] if coins else "")
+    return {
+        "available": True,
+        "generated_at": output.get("generated_at"),
+        "coins": coins,
+        "coin": selected,
+        "ladder": ladders.get(selected) or {},
+        "sweep_scenarios": (output.get("sweep_scenarios") or {}).get(selected) or [],
+        "contagion": output.get("contagion") or {},
+        "errors": output.get("errors") or [],
+    }
+
+
+def api_positioning_calibration() -> dict[str, object]:
+    report = _read_positioning_json(_positioning_dir() / "calibration_report.json")
+    if not report:
+        return {
+            "available": False,
+            "message": "No calibration report — run `qualla positioning-calibrate`.",
+        }
+    return {"available": True, "report": report}
+
+
+def _positioning_reports_dir() -> Path:
+    """Candidate source for rank runs: the live Setups scan when it exists.
+
+    The pipeline collects the BTC/ETH regime coins first (they own their slice
+    of the free daily call budget), then spends the remainder on these
+    candidates — so a rank run checks exactly today's potential trades.
+    """
+    if (LIVE_REPORTS_DIR / "current_candidates.csv").exists():
+        return LIVE_REPORTS_DIR
+    return PROJECT_ROOT / "reports"
+
+
+def _positioning_refresh_worker(kind: str) -> None:
+    error: str | None = None
+    try:
+        if kind == "rank":
+            from .positioning.pipeline import run_daily
+
+            run_daily(data_dir=LIVE_DATA_DIR, reports_dir=_positioning_reports_dir())
+        else:
+            from .positioning.flow_engine import run_flow_engine
+
+            run_flow_engine(data_dir=LIVE_DATA_DIR)
+    except Exception as exc:  # noqa: BLE001 - surfaced to the UI status chip
+        error = str(exc)
+    with _positioning_refresh_lock:
+        _positioning_refresh_state["running"] = False
+        _positioning_refresh_state["finished_at"] = datetime.now(timezone.utc).isoformat()
+        _positioning_refresh_state["ok"] = error is None
+        _positioning_refresh_state["error"] = error
+
+
+def api_positioning_refresh(kind: str = "rank") -> dict[str, object]:
+    kind = kind.strip().lower()
+    if kind not in {"rank", "flow"}:
+        raise ValueError("kind must be 'rank' or 'flow'")
+    should_start = False
+    with _positioning_refresh_lock:
+        if not _positioning_refresh_state["running"]:
+            _positioning_refresh_state["running"] = True
+            _positioning_refresh_state["kind"] = kind
+            _positioning_refresh_state["started_at"] = datetime.now(timezone.utc).isoformat()
+            _positioning_refresh_state["finished_at"] = None
+            _positioning_refresh_state["ok"] = None
+            _positioning_refresh_state["error"] = None
+            should_start = True
+    if should_start:
+        threading.Thread(
+            target=_positioning_refresh_worker, args=(kind,), daemon=True
+        ).start()
+    return _positioning_refresh_snapshot()
+
+
+def api_positioning_refresh_status() -> dict[str, object]:
+    return _positioning_refresh_snapshot()
+
+
 def serve(host: str = "127.0.0.1", port: int = 8765) -> int:
     if _public_bind(host) and not auth_enabled():
         raise RuntimeError(
@@ -773,13 +1316,14 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> int:
     _seed_live_from_disk()
     trigger_live_refresh(force=True)
     start_live_refresh_scheduler()
-    start_evidence_collector()
+    if _EVIDENCE_AUTO_REFRESH:
+        start_evidence_collector()
     server = ThreadingHTTPServer((host, port), QuallaUiHandler)
-    print(f"Qualla UI running at http://{host}:{port}", flush=True)
+    print(f"Momentum Research Terminal running at http://{host}:{port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("Stopping Qualla UI", flush=True)
+        print("Stopping Momentum Research Terminal", flush=True)
     finally:
         server.server_close()
     return 0
@@ -1015,6 +1559,16 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
                 )
             )
             return
+        if path == "/api/onchain":
+            self._json(
+                api_onchain(
+                    _query_value(query, "coin", ""),
+                    refresh=_query_bool(query, "refresh", default=False),
+                    chain=_query_value(query, "chain", ""),
+                    token_address=_query_value(query, "address", ""),
+                )
+            )
+            return
         if path == "/api/evidence":
             self._json(
                 api_evidence(
@@ -1037,6 +1591,29 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/evidence/refresh/status":
             self._json(api_evidence_refresh_status())
+            return
+        if path == "/api/positioning/rankings":
+            self._json(api_positioning_rankings())
+            return
+        if path == "/api/positioning/map":
+            self._json(
+                api_positioning_map(
+                    coin=_query_value(query, "coin", ""),
+                    days=int(_query_value(query, "days", "30")),
+                )
+            )
+            return
+        if path == "/api/positioning/flow":
+            self._json(api_positioning_flow(coin=_query_value(query, "coin", "")))
+            return
+        if path == "/api/positioning/calibration":
+            self._json(api_positioning_calibration())
+            return
+        if path == "/api/positioning/refresh":
+            self._json(api_positioning_refresh(kind=_query_value(query, "kind", "rank")))
+            return
+        if path == "/api/positioning/refresh/status":
+            self._json(api_positioning_refresh_status())
             return
         raise FileNotFoundError(path)
 
@@ -1121,6 +1698,14 @@ def api_evidence(
                 strategy_id=selection_strategy,
                 subject=coin or None,
             )
+        # No staleness gate: the Evidence view is descriptive-only context (no
+        # scan-bound probability), so persisted module reads are shown regardless
+        # of exact alignment with the latest scan write. Freshness is conveyed by
+        # the evaluated-at timestamp in the view, not by hiding the reads — the
+        # old gate hid real findings behind a perpetual "refresh needed" nag
+        # because the scan CSV is rewritten far more often than evidence is
+        # collected.
+        rating = _fail_closed_research_rating(rating)
         return {"schema_version": "evidence-selection/v1", "rating": rating}
     except EvidenceNotFound as exc:
         return _evidence_unavailable(str(exc))
@@ -1163,8 +1748,18 @@ def api_evidence_leaderboard(
                     "run": [],
                     "count": 0,
                 }
-            fail = [row for row in payload.get("fail", []) if row.get("subject") in current_subjects]
-            run = [row for row in payload.get("run", []) if row.get("subject") in current_subjects]
+            fail = [
+                row
+                for row in payload.get("fail", [])
+                if row.get("subject") in current_subjects
+                and _live_evidence_is_current(row)
+            ]
+            run = [
+                row
+                for row in payload.get("run", [])
+                if row.get("subject") in current_subjects
+                and _live_evidence_is_current(row)
+            ]
             return {**payload, "fail": fail, "run": run, "count": len(fail) + len(run)}
         return payload
     except EvidenceServiceUnavailable as exc:
@@ -1195,6 +1790,82 @@ def _evidence_unavailable(message: str) -> dict[str, object]:
             "findings": [],
         },
     }
+
+
+def _fail_closed_research_rating(
+    rating: dict[str, object],
+) -> dict[str, object]:
+    base_version = str(rating.get("base_calibration_version") or "")
+    missing = {
+        str(value)
+        for value in (rating.get("missing") or [])
+    }
+    research_bootstrap = (
+        base_version.startswith("ui-research-base-rate/")
+        or "research_bootstrap" in missing
+    )
+    if not research_bootstrap:
+        return rating
+    findings: list[dict[str, object]] = []
+    for raw in rating.get("findings") or []:
+        if not isinstance(raw, dict):
+            continue
+        findings.append(
+            {
+                **raw,
+                "calibration_status": (
+                    "provisional"
+                    if raw.get("status") in {"available", "partial"}
+                    else raw.get("calibration_status")
+                ),
+                "log_likelihood_ratio": 0.0,
+                "odds_multiplier": 1.0,
+            }
+        )
+    return {
+        **rating,
+        "status": "unavailable",
+        "probability_mode": "provisional",
+        "verdict": "insufficient_evidence",
+        "failure_probability": None,
+        "base_log_odds": None,
+        "evidence_log_likelihood_ratio": 0.0,
+        "final_log_odds": None,
+        "confidence": 0,
+        "checks_calibrated": 0,
+        "checks_contributing": 0,
+        "group_adjustments": {},
+        "findings": findings,
+        "summary": (
+            "Research evidence is available, but no compatible released "
+            "production calibration exists for this setup."
+        ),
+    }
+
+
+def _live_evidence_is_current(payload: dict[str, object]) -> bool:
+    evaluated = pd.to_datetime(
+        payload.get("evaluated_at"),
+        utc=True,
+        errors="coerce",
+    )
+    if pd.isna(evaluated):
+        return False
+    candidates_path = LIVE_REPORTS_DIR / "current_candidates.csv"
+    if candidates_path.exists():
+        scan_updated = datetime.fromtimestamp(
+            candidates_path.stat().st_mtime,
+            tz=timezone.utc,
+        )
+        # The live scan CSV can be rewritten shortly after evidence refresh
+        # finishes without materially changing the candidate row. Keep a small
+        # grace window so a report-write race does not hide fresh module reads.
+        if evaluated.to_pydatetime() + timedelta(minutes=10) < scan_updated:
+            return False
+    maximum_age = timedelta(
+        seconds=max(7_200, _EVIDENCE_COLLECTOR_INTERVAL_S * 3)
+    )
+    return datetime.now(timezone.utc) - evaluated.to_pydatetime() <= maximum_age
 
 
 def _live_candidate_subjects() -> set[str]:
@@ -1286,6 +1957,7 @@ def _api_chart_aggregate(strategy_id: str, coin: str) -> dict[str, object]:
         "candles": [],
         "trades": [],
         "selected_trade": None,
+        "smart_money": None,
     }
 
 
@@ -1351,6 +2023,14 @@ def api_chart(strategy_id: str, coin: str, trade_id: str = "", bars: int = 420) 
     selected = _selected_trade(coin_trades, trade_id)
     candles = _chart_window(candles, selected, bars)
     candles = _attach_btc_close(candles, spec.data_dir)
+    smart_money = None
+    if strategy_id == "live_scan":
+        from .nansen import load_smart_money_snapshot
+
+        smart_money = _smart_money_payload(
+            load_smart_money_snapshot(coin),
+            include_markers=True,
+        )
     return {
         "mode": "single",
         "strategy": {
@@ -1364,6 +2044,7 @@ def api_chart(strategy_id: str, coin: str, trade_id: str = "", bars: int = 420) 
         "candles": [_candle_record(row) for _, row in candles.iterrows()],
         "trades": [_trade_record(row) for _, row in coin_trades.iterrows()],
         "selected_trade": _trade_record(selected) if selected is not None else None,
+        "smart_money": smart_money,
     }
 
 
@@ -1890,15 +2571,21 @@ def _attach_btc_close(candles: pd.DataFrame, data_dir: Path) -> pd.DataFrame:
     btc = load_candles("BTC", "1d", data_dir)
     if btc.empty:
         candles["btc_close"] = None
+        candles["btc_ma50"] = None
         return candles
+    btc = prepare_ohlcv(btc)
+    btc_close = pd.to_numeric(btc["close"], errors="coerce")
+    btc["btc_ma50"] = btc_close.rolling(50).mean()
     btc_days = pd.to_datetime(btc["time"], utc=True, errors="coerce").dt.strftime("%Y-%m-%d")
     btc_map = (
-        pd.to_numeric(btc["close"], errors="coerce")
+        btc_close
         .groupby(btc_days)
         .last()
     )
+    btc_ma50_map = btc["btc_ma50"].groupby(btc_days).last()
     coin_days = pd.to_datetime(candles["time"], utc=True, errors="coerce").dt.strftime("%Y-%m-%d")
     candles["btc_close"] = coin_days.map(btc_map).to_numpy()
+    candles["btc_ma50"] = coin_days.map(btc_ma50_map).to_numpy()
     return candles
 
 
@@ -1996,6 +2683,7 @@ def _candle_record(row: pd.Series) -> dict[str, object]:
         "ma20": _float(row.get("ma20")),
         "ma50": _float(row.get("ma50")),
         "btc_close": _float(row.get("btc_close")),
+        "btc_ma50": _float(row.get("btc_ma50")),
     }
 
 

@@ -276,6 +276,73 @@ def build_parser() -> argparse.ArgumentParser:
     kept_walk.add_argument("--loss-control-trades", type=Path, default=Path("reports/loss_control_entry_tests/loss_control_trades.csv"))
     kept_walk.set_defaults(func=cmd_kept_walk_forward)
 
+    positioning_rank = subparsers.add_parser(
+        "positioning-rank",
+        help="Rank today's screener candidates with cohort/COT-style positioning intelligence",
+    )
+    positioning_rank.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    positioning_rank.add_argument("--reports-dir", type=Path, default=DEFAULT_REPORTS_DIR)
+    positioning_rank.add_argument(
+        "--candidates",
+        type=Path,
+        default=None,
+        help="candidates.json (list of symbols or {coin, side, score} objects);"
+        " defaults to reports/current_candidates.csv",
+    )
+    positioning_rank.add_argument("--output", type=Path, default=None, help="Override ranker_output.json path")
+    positioning_rank.add_argument("--no-alerts", action="store_true", help="Skip webhook/Telegram alert hooks")
+    positioning_rank.set_defaults(func=cmd_positioning_rank)
+
+    positioning_backfill = subparsers.add_parser(
+        "positioning-backfill",
+        help="Fill realized 1/3/7-day forward returns into the positioning run log",
+    )
+    positioning_backfill.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    positioning_backfill.set_defaults(func=cmd_positioning_backfill)
+
+    positioning_flow = subparsers.add_parser(
+        "positioning-flow",
+        help="Run the mechanical flow engine: liquidation cascade ladders, stop-sweep scenarios, cross-margin contagion",
+    )
+    positioning_flow.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    positioning_flow.add_argument(
+        "--coins",
+        default=None,
+        help="Comma-separated coins; defaults to mapped coins from the last positioning-rank run",
+    )
+    positioning_flow.add_argument(
+        "--no-contagion", action="store_true", help="Skip the cross-margin contagion stress matrix"
+    )
+    positioning_flow.set_defaults(func=cmd_positioning_flow)
+
+    positioning_calibrate = subparsers.add_parser(
+        "positioning-calibrate",
+        help="Grade logged predictions: metric information, direction performance, impact-k suggestions",
+    )
+    positioning_calibrate.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    positioning_calibrate.set_defaults(func=cmd_positioning_calibrate)
+
+    positioning_watch = subparsers.add_parser(
+        "positioning-watch",
+        help="Watch BTC and rerun the flow engine on large moves (and optionally on an interval)",
+    )
+    positioning_watch.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    positioning_watch.add_argument(
+        "--interval-minutes",
+        type=float,
+        default=None,
+        help="Also force a rerun every N minutes regardless of price",
+    )
+    positioning_watch.set_defaults(func=cmd_positioning_watch)
+
+    positioning_map = subparsers.add_parser(
+        "positioning-map",
+        help="Build forward-looking Positioning Maps (fuel, walls, pain/defense lines) for coins",
+    )
+    positioning_map.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    positioning_map.add_argument("--coins", required=True, help="Comma-separated coin list, e.g. BTC,ETH")
+    positioning_map.set_defaults(func=cmd_positioning_map)
+
     ui = subparsers.add_parser("ui", help="Run the local chart research UI")
     ui.add_argument("--host", default="127.0.0.1")
     ui.add_argument("--port", type=int, default=8765)
@@ -854,6 +921,179 @@ def cmd_ui(args: argparse.Namespace) -> int:
     from .ui_server import serve
 
     return serve(host=args.host, port=args.port)
+
+
+def cmd_positioning_rank(args: argparse.Namespace) -> int:
+    from .positioning import load_config, run_daily
+
+    output = run_daily(
+        candidates_path=args.candidates,
+        config=load_config(),
+        data_dir=args.data_dir,
+        reports_dir=args.reports_dir,
+        output_path=args.output,
+        send_alert_hooks=not args.no_alerts,
+    )
+    print(f"Run {output['run_id']}: ranked {len(output['rankings'])} candidates")
+    for row in output["rankings"]:
+        print(
+            f"  {row['coin']:<10} {row['direction']:<7} conviction {row['conviction']:>5.1f}"
+            f"  coverage {row['coverage']:.0%}"
+        )
+        for factor in row["top_factors"]:
+            print(f"    - {factor}")
+    budget = output.get("call_budget") or {}
+    for provider, usage in budget.items():
+        limit = usage.get("limit")
+        print(f"  budget {provider}: {usage.get('used')}/{limit if limit is not None else 'unlimited'}")
+    if output.get("shared_errors"):
+        print(f"  shared errors: {output['shared_errors']}")
+    target = args.output or (args.data_dir / "positioning" / "ranker_output.json")
+    print(f"Wrote {target}")
+    return 0
+
+
+def cmd_positioning_backfill(args: argparse.Namespace) -> int:
+    from .positioning import load_config
+    from .positioning.backfill import backfill_flow_realizations, backfill_forward_returns
+    from .positioning.store import PositioningStore
+
+    config = load_config()
+    store = PositioningStore(args.data_dir / "positioning" / "positioning.db")
+    filled = backfill_forward_returns(store, config=config, data_dir=args.data_dir)
+    print(f"Backfilled forward returns: {filled}")
+    graded = backfill_flow_realizations(store, config=config, data_dir=args.data_dir)
+    print(f"Graded flow scenarios: {graded}")
+    return 0
+
+
+def cmd_positioning_calibrate(args: argparse.Namespace) -> int:
+    from .positioning import load_config
+    from .positioning.calibrate import run_calibration_report
+
+    report = run_calibration_report(config=load_config(), data_dir=args.data_dir)
+    sample = report["sample"]
+    print(
+        f"Sample: {sample['coin_runs_with_returns']} graded coin-runs over"
+        f" {sample['distinct_run_days']} days; {sample['realized_flow_scenarios']}"
+        f" realized flow scenarios"
+    )
+    for direction, horizons in (report.get("direction_performance") or {}).items():
+        for horizon, stats in horizons.items():
+            print(
+                f"  {direction:<8} {horizon}: mean {stats['mean_return']:+.4f}"
+                f" hit {stats['hit_rate']:.0%} (n={stats['count']})"
+            )
+    for metric, horizons in (report.get("metric_information") or {}).items():
+        ic = (horizons.get("3d") or {}).get("mean_rank_ic")
+        if ic is not None:
+            print(f"  IC(3d) {metric}: {ic:+.3f} over {horizons['3d']['runs']} runs")
+    if report.get("suggested_weights"):
+        print(f"  suggested weights: {report['suggested_weights']}")
+    if report.get("suggested_impact_k_per_coin"):
+        print(f"  suggested impact k: {report['suggested_impact_k_per_coin']}")
+    print(f"  {report['note']}")
+    print(f"Wrote {args.data_dir / 'positioning' / 'calibration_report.json'}")
+    return 0
+
+
+def cmd_positioning_watch(args: argparse.Namespace) -> int:
+    from .positioning import load_config
+    from .positioning.watch import watch_btc_and_rerun
+
+    config = load_config()
+    print(
+        f"Watching BTC: rerun on {config.flow_rerun_btc_move_pct:.1%} move"
+        + (f" or every {args.interval_minutes:g} min" if args.interval_minutes else "")
+        + f", polling every {config.watch_poll_seconds:g}s. Ctrl-C to stop."
+    )
+    watch_btc_and_rerun(
+        config=config,
+        data_dir=args.data_dir,
+        interval_minutes=args.interval_minutes,
+    )
+    return 0
+
+
+def cmd_positioning_flow(args: argparse.Namespace) -> int:
+    from .positioning import load_config
+    from .positioning.flow_engine import run_flow_engine
+
+    coins = (
+        [coin.strip() for coin in str(args.coins).split(",") if coin.strip()]
+        if args.coins
+        else None
+    )
+    output = run_flow_engine(
+        coins,
+        config=load_config(),
+        data_dir=args.data_dir,
+        include_contagion=not args.no_contagion,
+    )
+    for coin, ladder in output["cascade_ladders"].items():
+        for direction in ("down", "up"):
+            cascades = ladder[direction]["cascades"]
+            total = ladder[direction]["total_triggered_usd"]
+            arrow = "v" if direction == "down" else "^"
+            if cascades:
+                first = cascades[0]
+                terminal = first.get("terminal_price") or "beyond range"
+                print(
+                    f"  {coin} {arrow} cascade from {first['start_price']} -> {terminal}"
+                    f" (${first['forced_usd']:,.0f} forced; ${total:,.0f} total fuel)"
+                )
+            else:
+                print(f"  {coin} {arrow} no self-sustaining cascade (${total:,.0f} fuel in range)")
+        if ladder.get("adl_risk"):
+            print(f"  {coin} !! ADL risk: cascade fuel exceeds {int(100 * 0.15)}% of OI")
+    for coin, scenarios in output["sweep_scenarios"].items():
+        for scenario in scenarios[:2]:
+            print(
+                f"  {coin} sweep @{scenario['trigger_price']}: ${scenario['stop_flow_usd']:,.0f}"
+                f" stops -> {scenario['classification']}"
+            )
+    contagion = output.get("contagion")
+    if contagion:
+        print(
+            f"  contagion: {contagion['accounts_stressed']} accounts,"
+            f" ${contagion['total_notional_covered_usd']:,.0f} notional covered"
+        )
+        for scenario in contagion["scenarios"]:
+            flows = scenario["forced_flows"][:3]
+            summary = ", ".join(
+                f"{f['coin']} {f['direction']} ${abs(f['forced_flow_usd']):,.0f}" for f in flows
+            )
+            print(
+                f"    BTC {scenario['shock']:+.0%}: {scenario['breaching_accounts']} breach"
+                f" -> {summary or 'no forced flow'}"
+            )
+    if output["errors"]:
+        print(f"  errors: {list(output['errors'])[:6]}")
+    print(f"Wrote {args.data_dir / 'positioning' / 'flow_output.json'}")
+    return 0
+
+
+def cmd_positioning_map(args: argparse.Namespace) -> int:
+    from .positioning import load_config
+    from .positioning.map import map_is_stale
+    from .positioning.pipeline import build_maps
+
+    coins = [coin.strip() for coin in str(args.coins).split(",") if coin.strip()]
+    results = build_maps(coins, config=load_config(), data_dir=args.data_dir)
+    for coin, payload in results.items():
+        if payload is None:
+            print(f"  {coin}: no map (missing HT data or mark price)")
+            continue
+        readouts = payload.get("readouts") or {}
+        sweep = readouts.get("sweep_asymmetry") or {}
+        stale = " [STALE]" if map_is_stale(payload) else ""
+        print(f"  {coin}: snapshot {payload.get('snapshot_at')}{stale}")
+        print(
+            f"    sweep -{sweep.get('band_pct')}: below ${sweep.get('harvestable_below_usd'):,}"
+            f" vs above ${sweep.get('harvestable_above_usd'):,} -> {sweep.get('verdict')}"
+        )
+        print(f"    wrote {args.data_dir / 'positioning' / 'maps' / (coin + '.json')}")
+    return 0
 
 
 def _resolve_coins(coins_arg: str, universe: pd.DataFrame, interval: str, data_dir: Path) -> list[str]:

@@ -21,6 +21,13 @@ def test_today_context_has_versioned_compact_shape(monkeypatch) -> None:
                     "stop": 140.0,
                     "target": 180.0,
                     "hl": {"label": "Leader", "pct": 0.95},
+                    "smart_money": {
+                        "status": "available",
+                        "dominant": "buying",
+                        "net_value_usd": 125000,
+                        "trade_count": 4,
+                        "trader_count": 2,
+                    },
                     "evidence": {
                         "reading": "hold_or_pump",
                         "certainty": 0.78,
@@ -43,6 +50,7 @@ def test_today_context_has_versioned_compact_shape(monkeypatch) -> None:
     assert payload["returned_count"] == 1
     assert payload["setups"][0]["coin"] == "SOL"
     assert payload["setups"][0]["hl_screener"]["label"] == "Leader"
+    assert payload["setups"][0]["smart_money"]["dominant"] == "buying"
     assert payload["setups"][0]["evidence"]["reading"] == "hold_or_pump"
 
 

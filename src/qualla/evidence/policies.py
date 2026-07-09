@@ -27,6 +27,7 @@ GROUP_CAPS: Mapping[str, float] = MappingProxyType(
         "participation": 0.60,
         "supply": 0.50,
         "microstructure": 0.50,
+        "smart-money": 0.55,
     }
 )
 
@@ -36,7 +37,7 @@ def finalize_finding(
     module_cap: float,
     *,
     artifact_compatible: bool = True,
-    artifact_released: bool = True,
+    artifact_released: bool = False,
 ) -> EvidenceFinding:
     cap = _non_negative_finite(module_cap, "module_cap")
     status = finding.status

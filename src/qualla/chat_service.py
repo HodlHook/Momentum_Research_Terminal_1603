@@ -41,7 +41,8 @@ CHAT_TOOLS: list[dict[str, Any]] = [
         "name": "get_todays_setups",
         "description": (
             "Read the current on-disk live scan joined with Hyperliquid screener "
-            "and compact evidence. Use for questions about what is actionable today."
+            "Smart Money flow, and compact evidence. Use for questions about what "
+            "is actionable today."
         ),
         "strict": True,
         "input_schema": {
@@ -60,8 +61,8 @@ CHAT_TOOLS: list[dict[str, Any]] = [
     {
         "name": "get_coin_context",
         "description": (
-            "Read one coin's current setup, chart levels, relative-pressure screen, "
-            "and persisted evidence in one versioned response."
+            "Read one coin's current setup, chart levels, exact Smart Money trades, "
+            "relative-pressure screen, and persisted evidence in one versioned response."
         ),
         "strict": True,
         "input_schema": {
@@ -110,8 +111,8 @@ CHAT_TOOLS: list[dict[str, Any]] = [
     {
         "name": "get_chart_levels",
         "description": (
-            "Read signal time, trigger, stop, target, risk/reward, and candle coverage "
-            "for one local strategy selection."
+            "Read signal time, trigger, stop, target, risk/reward, candle coverage, "
+            "and exact timestamp/price Smart Money trades for one local selection."
         ),
         "strict": True,
         "input_schema": {
@@ -170,16 +171,18 @@ def _normalise_messages(value: Any) -> list[dict[str, str]]:
 def _system_prompt() -> str:
     strategy = read_strategy_markdown()
     today = json.dumps(today_context(limit=25), ensure_ascii=False, separators=(",", ":"))
-    return f"""You are the Qualla trading research helper for a momentum/swing desk.
+    return f"""You are the Momentum Research Terminal assistant for a momentum/swing desk.
 
 Your job is to help a trader inspect the supplied research, not to manufacture
-conviction. Distinguish pattern quality, Hyperliquid relative pressure, and
-evidence probability. State missing or provisional data plainly. Never imply a
-guaranteed outcome, autonomous execution, or position size based only on model
+conviction. Distinguish pattern quality, Hyperliquid relative pressure, labeled
+Smart Money flow, and evidence probability. State missing or provisional data
+plainly. Never imply a guaranteed outcome, autonomous execution, or position
+size based only on model
 confidence. When discussing a setup, anchor the answer in trigger, stop, target,
-risk/reward, liquidity, evidence drivers, contradictions, and confidence.
+risk/reward, liquidity, Smart Money confirmation or contradiction, evidence
+drivers, contradictions, and confidence.
 
-Use the read-only Qualla tools whenever the user asks about a current coin,
+Use the read-only terminal tools whenever the user asks about a current coin,
 today's candidates, current metrics, or persisted evidence. Keep answers concise
 and decision-oriented.
 
@@ -217,7 +220,7 @@ def _usage(response: Any) -> tuple[int, int]:
 def _execute_tool(name: str, payload: Any) -> dict[str, Any]:
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
-        raise ValueError(f"unknown Qualla tool: {name}")
+        raise ValueError(f"unknown terminal tool: {name}")
     arguments = payload if isinstance(payload, dict) else {}
     return handler(**arguments)
 
@@ -231,7 +234,7 @@ def chat_reply(
     if client is None:
         if not os.getenv("ANTHROPIC_API_KEY", "").strip():
             raise ChatUnavailable(
-                "Trading helper is not configured. Set ANTHROPIC_API_KEY on the server."
+                "AI Assistant is not enabled on this server. ANTHROPIC_API_KEY is missing."
             )
         client = Anthropic()
 
@@ -284,11 +287,11 @@ def chat_reply(
                 tools_used.append({"name": name, "input": arguments, "is_error": is_error})
             messages.append({"role": "user", "content": results})
         else:
-            raise ChatUnavailable("The trading helper reached its tool-call limit.")
+            raise ChatUnavailable("AI Assistant reached its context limit.")
     except ChatUnavailable:
         raise
     except Exception as exc:
-        raise ChatUnavailable(f"Claude request failed: {exc}") from exc
+        raise ChatUnavailable(f"AI Assistant request failed: {exc}") from exc
 
     answer_parts = [
         str(getattr(block, "text", ""))
@@ -298,7 +301,7 @@ def chat_reply(
     answer = "\n".join(answer_parts).strip()
     if not answer:
         raise ChatUnavailable(
-            f"Claude stopped without a text answer ({getattr(response, 'stop_reason', 'unknown')})."
+            f"AI Assistant stopped without a text answer ({getattr(response, 'stop_reason', 'unknown')})."
         )
     return {
         "schema_version": "qualla-chat.reply/v1",

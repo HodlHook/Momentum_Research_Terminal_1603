@@ -69,9 +69,38 @@ def register_evidence_commands(
         help="Write a candidate calibration artifact and report",
     )
     _database_argument(calibrate)
+    calibrate.add_argument("--dataset", required=True, type=Path)
     calibrate.add_argument("--module", required=True)
-    calibrate.add_argument("--as-of", required=True)
-    calibrate.set_defaults(func=_service_handler("calibrate", services.calibrate))
+    calibrate.add_argument("--as-of", required=True, type=_utc_datetime)
+    calibrate.add_argument("--artifact-id")
+    calibrate.add_argument("--strategy", required=True)
+    calibrate.add_argument("--strategy-version", required=True)
+    calibrate.add_argument("--side", required=True, choices=("long", "short"))
+    calibrate.add_argument("--outcome-version", required=True)
+    calibrate.add_argument(
+        "--data-mode",
+        default="reconciled_research",
+        choices=("live_as_known", "reconciled_research"),
+    )
+    calibrate.add_argument("--analysis-interval")
+    calibrate.add_argument("--market-regime")
+    calibrate.add_argument("--module-version")
+    calibrate.add_argument("--feature-version")
+    calibrate.add_argument("--feature-mask")
+    calibrate.add_argument("--score-column")
+    calibrate.add_argument("--folds", type=int, default=5)
+    calibrate.add_argument("--embargo-days", type=int, default=1)
+    calibrate.add_argument("--bucket-count", type=int, default=4)
+    calibrate.add_argument("--minimum-samples", type=int, default=250)
+    calibrate.add_argument("--minimum-effective-samples", type=float, default=250.0)
+    calibrate.add_argument("--minimum-folds", type=int, default=3)
+    calibrate.set_defaults(
+        func=_service_or_default_handler(
+            "calibrate",
+            services.calibrate,
+            cmd_calibrate,
+        )
+    )
 
     publish = commands.add_parser(
         "publish-calibration",
@@ -81,7 +110,11 @@ def register_evidence_commands(
     publish.add_argument("--artifact", required=True)
     publish.add_argument("--approver", required=True)
     publish.set_defaults(
-        func=_service_handler("publish-calibration", services.publish_calibration)
+        func=_service_or_default_handler(
+            "publish-calibration",
+            services.publish_calibration,
+            cmd_publish_calibration,
+        )
     )
 
     rollback = commands.add_parser(
@@ -93,8 +126,19 @@ def register_evidence_commands(
     rollback.add_argument("--to", required=True, dest="artifact_id")
     rollback.add_argument("--approver", required=True)
     rollback.set_defaults(
-        func=_service_handler("rollback-calibration", services.rollback_calibration)
+        func=_service_or_default_handler(
+            "rollback-calibration",
+            services.rollback_calibration,
+            cmd_rollback_calibration,
+        )
     )
+
+    status = commands.add_parser(
+        "calibration-status",
+        help="Show active releases and candidate production gate failures",
+    )
+    _database_argument(status)
+    status.set_defaults(func=cmd_calibration_status)
 
     health = commands.add_parser("health", help="Show persisted collector health")
     _database_argument(health)
@@ -105,7 +149,26 @@ def register_evidence_commands(
     _database_argument(audit)
     audit.add_argument("--source")
     audit.add_argument("--symbol")
-    audit.set_defaults(func=_service_handler("audit-gaps", services.audit_gaps))
+    audit.set_defaults(
+        func=_service_or_default_handler(
+            "audit-gaps",
+            services.audit_gaps,
+            cmd_audit_gaps,
+        )
+    )
+
+    outcomes = commands.add_parser(
+        "build-outcomes",
+        help="Build a leakage-safe target-before-stop calibration dataset",
+    )
+    outcomes.add_argument("--trades", required=True, type=Path)
+    outcomes.add_argument("--output", required=True, type=Path)
+    outcomes.add_argument("--side", required=True, choices=("long", "short"))
+    outcomes.add_argument("--market-regime")
+    outcomes.add_argument("--outcome-version", required=True)
+    outcomes.add_argument("--interval", default="1d")
+    outcomes.add_argument("--maximum-horizon-bars", type=int, default=20)
+    outcomes.set_defaults(func=cmd_build_outcomes)
 
     bootstrap_ui = commands.add_parser(
         "bootstrap-ui",
@@ -405,6 +468,113 @@ def cmd_backtest_candles(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    from .operations import build_candidate_calibration
+
+    artifact_id = args.artifact_id or (
+        f"{args.strategy}:{args.module}:"
+        f"{args.as_of.strftime('%Y%m%dT%H%M%SZ')}"
+    )
+    result = build_candidate_calibration(
+        args.database,
+        dataset=args.dataset,
+        module_id=args.module,
+        calibration_as_of=args.as_of,
+        calibration_version=artifact_id,
+        strategy_id=args.strategy,
+        strategy_version=args.strategy_version,
+        setup_side=args.side,
+        outcome_version=args.outcome_version,
+        data_mode=args.data_mode,
+        analysis_interval=args.analysis_interval,
+        market_regime=args.market_regime,
+        module_version=args.module_version,
+        feature_version=args.feature_version,
+        feature_mask=args.feature_mask,
+        score_column=args.score_column,
+        folds=args.folds,
+        embargo_days=args.embargo_days,
+        bucket_count=args.bucket_count,
+        minimum_samples=args.minimum_samples,
+        minimum_effective_samples=args.minimum_effective_samples,
+        minimum_folds=args.minimum_folds,
+    )
+    print(canonical_json(result))
+    return 0
+
+
+def cmd_publish_calibration(args: argparse.Namespace) -> int:
+    from .operations import publish_candidate
+
+    print(
+        canonical_json(
+            publish_candidate(
+                args.database,
+                artifact_id=args.artifact,
+                approver=args.approver,
+            )
+        )
+    )
+    return 0
+
+
+def cmd_rollback_calibration(args: argparse.Namespace) -> int:
+    from .operations import rollback_release
+
+    print(
+        canonical_json(
+            rollback_release(
+                args.database,
+                module_id=args.module,
+                artifact_id=args.artifact_id,
+                approver=args.approver,
+            )
+        )
+    )
+    return 0
+
+
+def cmd_calibration_status(args: argparse.Namespace) -> int:
+    from .operations import calibration_status
+
+    print(canonical_json(calibration_status(args.database)))
+    return 0
+
+
+def cmd_audit_gaps(args: argparse.Namespace) -> int:
+    from .operations import audit_collection_gaps
+
+    print(
+        canonical_json(
+            audit_collection_gaps(
+                args.database,
+                source_id=args.source,
+                symbol=args.symbol,
+            )
+        )
+    )
+    return 0
+
+
+def cmd_build_outcomes(args: argparse.Namespace) -> int:
+    from .operations import build_target_before_stop_dataset
+
+    print(
+        canonical_json(
+            build_target_before_stop_dataset(
+                args.trades,
+                args.output,
+                setup_side=args.side,
+                market_regime=args.market_regime,
+                outcome_version=args.outcome_version,
+                interval=args.interval,
+                maximum_horizon_bars=args.maximum_horizon_bars,
+            )
+        )
+    )
+    return 0
+
+
 def _read_command(operation: Callable[[EvidenceReadService], Any], *, database: Path) -> int:
     try:
         payload = operation(EvidenceReadService(database))
@@ -432,6 +602,16 @@ def _service_handler(name: str, service: CommandService | None) -> CommandServic
         return 0
 
     return handler
+
+
+def _service_or_default_handler(
+    name: str,
+    service: CommandService | None,
+    default: CommandService,
+) -> CommandService:
+    if service is not None:
+        return _service_handler(name, service)
+    return default
 
 
 def _collector_handler(

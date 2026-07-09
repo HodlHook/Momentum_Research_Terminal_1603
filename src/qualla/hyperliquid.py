@@ -122,6 +122,16 @@ class HyperliquidClient:
             df["coin"] = coin
         return df[["coin", "time", "funding_rate", "premium"]].sort_values("time")
 
+    def clearinghouse_state(self, user: str) -> dict[str, Any]:
+        """Return the raw clearinghouse state (open perp positions) for an address."""
+        address = str(user or "").strip()
+        if not address.startswith("0x") or len(address) != 42:
+            raise ValueError(f"invalid user address: {user!r}")
+        raw = self.post_info({"type": "clearinghouseState", "user": address})
+        if not isinstance(raw, dict):
+            raise HyperliquidError(f"Unexpected clearinghouseState response for {address}")
+        return raw
+
     def l2_book(
         self,
         coin: str,

@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import os
+from datetime import datetime, timedelta, timezone
+
 from qualla.ui_server import (
     STRATEGIES,
     api_chart,
     api_coins,
     api_evidence,
     api_evidence_leaderboard,
+    api_onchain,
     api_screener,
     api_state,
     api_today_full,
@@ -43,6 +47,9 @@ def test_ui_chart_returns_candles_and_trade_overlays() -> None:
     assert chart["trades"]
     assert chart["selected_trade"]["coin"] == coin
     assert chart["summary"]["trades"] == len(chart["trades"])
+    assert any(candle["ma50"] is not None for candle in chart["candles"])
+    assert any(candle["btc_close"] is not None for candle in chart["candles"])
+    assert any(candle["btc_ma50"] is not None for candle in chart["candles"])
 
 
 def test_ui_screener_reads_latest_hl_strength_output() -> None:
@@ -108,6 +115,85 @@ def test_ui_evidence_leaderboard_has_stable_empty_shape() -> None:
     assert "run" in payload
 
 
+def test_ui_evidence_refresh_coalesces_when_worker_is_running() -> None:
+    with ui_server._evidence_refresh_lock:
+        saved = dict(ui_server._evidence_refresh_state)
+        ui_server._evidence_refresh_state.update(
+            {
+                "refreshing": True,
+                "started_at": "2026-07-02T12:00:00+00:00",
+                "computed_at": None,
+                "error": None,
+                "result": None,
+                "_last_attempt": ui_server._time.time(),
+            }
+        )
+    try:
+        payload = ui_server.trigger_evidence_refresh(force=True)
+
+        assert payload["refreshing"] is True
+        with ui_server._evidence_refresh_lock:
+            assert ui_server._evidence_refresh_state["refreshing"] is True
+            assert "_pending_force" not in ui_server._evidence_refresh_state
+    finally:
+        with ui_server._evidence_refresh_lock:
+            ui_server._evidence_refresh_state.clear()
+            ui_server._evidence_refresh_state.update(saved)
+
+
+def test_live_evidence_allows_short_report_rewrite_race(monkeypatch, tmp_path) -> None:
+    candidates = tmp_path / "current_candidates.csv"
+    candidates.write_text("coin\nBIO\n", encoding="utf-8")
+    scan_updated = datetime.now(timezone.utc).replace(microsecond=0)
+    os.utime(candidates, (scan_updated.timestamp(), scan_updated.timestamp()))
+    monkeypatch.setattr(ui_server, "LIVE_REPORTS_DIR", tmp_path)
+
+    fresh_payload = {
+        "evaluated_at": (scan_updated - timedelta(minutes=2)).isoformat(),
+    }
+    stale_payload = {
+        "evaluated_at": (scan_updated - timedelta(minutes=11)).isoformat(),
+    }
+
+    assert ui_server._live_evidence_is_current(fresh_payload) is True
+    assert ui_server._live_evidence_is_current(stale_payload) is False
+
+
+def test_ui_fail_closes_legacy_research_bootstrap_rating() -> None:
+    rating = ui_server._fail_closed_research_rating(
+        {
+            "status": "available",
+            "probability_mode": "evidence_adjusted",
+            "verdict": "bounce_failure",
+            "failure_probability": 0.71,
+            "base_log_odds": 0.0,
+            "evidence_log_likelihood_ratio": 0.9,
+            "final_log_odds": 0.9,
+            "confidence": 62,
+            "checks_calibrated": 1,
+            "checks_contributing": 1,
+            "base_calibration_version": "ui-research-base-rate/v1:0",
+            "missing": ["research_bootstrap"],
+            "group_adjustments": {"market-relative": 0.9},
+            "findings": [
+                {
+                    "status": "available",
+                    "calibration_status": "walk_forward_calibrated",
+                    "log_likelihood_ratio": 0.9,
+                    "odds_multiplier": 2.46,
+                }
+            ],
+        }
+    )
+
+    assert rating["status"] == "unavailable"
+    assert rating["probability_mode"] == "provisional"
+    assert rating["failure_probability"] is None
+    assert rating["checks_contributing"] == 0
+    assert rating["findings"][0]["calibration_status"] == "provisional"
+    assert rating["findings"][0]["log_likelihood_ratio"] == 0.0
+
+
 def test_ui_today_full_joins_hl_and_evidence_without_dropping_setups(monkeypatch) -> None:
     monkeypatch.setattr(ui_server, "trigger_live_refresh", lambda force=False: None)
     monkeypatch.setattr(
@@ -115,7 +201,16 @@ def test_ui_today_full_joins_hl_and_evidence_without_dropping_setups(monkeypatch
         "_live_snapshot",
         lambda: {
             "candidates": [
-                {"coin": "SOL", "side": "long", "hl": {"label": "Leader"}},
+                {
+                    "coin": "SOL",
+                    "side": "long",
+                    "hl": {"label": "Leader"},
+                    "smart_money": {
+                        "status": "available",
+                        "dominant": "buying",
+                        "net_value_usd": 125_000,
+                    },
+                },
                 {"coin": "DOGE", "side": "short", "hl": None},
             ],
             "count": 2,
@@ -143,8 +238,211 @@ def test_ui_today_full_joins_hl_and_evidence_without_dropping_setups(monkeypatch
     assert payload["count"] == 2
     assert payload["evidence_available"] is True
     assert payload["candidates"][0]["hl"]["label"] == "Leader"
+    assert payload["candidates"][0]["smart_money"]["dominant"] == "buying"
     assert payload["candidates"][0]["evidence"]["reading"] == "hold_or_pump"
     assert payload["candidates"][1]["evidence"] is None
+
+
+def test_ui_smart_money_payload_only_exposes_exact_markers_on_chart() -> None:
+    snapshot = {
+        "status": "available",
+        "symbol": "SOL",
+        "dominant": "buying",
+        "net_value_usd": 25_000,
+        "markers": [
+            {
+                "time": "2026-07-01T10:00:00Z",
+                "price_usd": 150.0,
+                "direction": "buy",
+            }
+        ],
+        "trades": [{"trader_address": "private-detail"}],
+    }
+
+    card = ui_server._smart_money_payload(snapshot)
+    chart = ui_server._smart_money_payload(snapshot, include_markers=True)
+
+    assert card["markers"] == []
+    assert chart["markers"][0]["price_usd"] == 150.0
+    assert "trades" not in chart
+
+
+def test_ui_onchain_returns_cached_token_cards(monkeypatch) -> None:
+    token_snapshot = {
+        "schema_version": "qualla-onchain-token.snapshot/v1",
+        "symbol": "WORLD",
+        "chain": "ethereum",
+        "token_address": "0xtoken",
+        "status": "available",
+        "fetched_at": "2026-07-02T08:00:00Z",
+        "token_information": {
+            "name": "World",
+            "symbol": "WORLD",
+            "contract_address": "0xtoken",
+            "logo": "https://example.com/world.png",
+            "token_details": {
+                "total_supply": 1_000,
+                "market_cap_usd": 5_600_000,
+            },
+            "spot_metrics": {"total_holders": 6_264},
+        },
+        "flows": {
+            "top_100_holders": [
+                {
+                    "date": "2026-07-01T00:00:00Z",
+                    "token_amount": 382.5,
+                    "price_usd": 0.01,
+                }
+            ]
+        },
+    }
+    monkeypatch.setattr(
+        "qualla.nansen.load_token_store",
+        lambda: {"snapshots": {"WORLD": token_snapshot}},
+    )
+
+    payload = api_onchain("")
+
+    assert payload["symbol"] == "WORLD"
+    assert payload["request"]["source_request_count"] == 0
+    assert payload["cards"][0]["token"]["identity"]["name"] == "World"
+    assert payload["cards"][0]["token"]["market"]["holders"] == 6_264
+    assert payload["cards"][0]["token"]["distribution"]["score"] == 62
+    assert payload["token_identity"]["required"] is False
+
+
+def test_ui_onchain_uses_server_approved_token_registry(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "QUALLA_ONCHAIN_TOKENS",
+        "WORLD:ethereum:0xapproved,BAD,,ignored",
+    )
+    monkeypatch.setattr(
+        "qualla.nansen.load_token_store",
+        lambda: {"snapshots": {}},
+    )
+
+    payload = api_onchain("")
+
+    assert payload["available_symbols"] == ["WORLD"]
+    assert payload["cards"][0]["symbol"] == "WORLD"
+    assert payload["cards"][0]["token_identity"] == {
+        "chain": "ethereum",
+        "token_address": "0xapproved",
+        "required": False,
+    }
+
+
+def test_ui_onchain_refresh_uses_only_saved_token_identities(monkeypatch) -> None:
+    captured: dict[str, object] = {"collect_calls": 0}
+    saved_snapshot = {
+        "schema_version": "qualla-onchain-token.snapshot/v1",
+        "symbol": "WORLD",
+        "chain": "ethereum",
+        "token_address": "0xsaved",
+        "status": "available",
+        "fetched_at": "2026-07-02T08:00:00Z",
+        "token_information": {
+            "name": "World",
+            "symbol": "WORLD",
+            "contract_address": "0xsaved",
+            "token_details": {"total_supply": 1_000},
+            "spot_metrics": {"total_holders": 10},
+        },
+        "flows": {},
+    }
+    refreshed_snapshot = {**saved_snapshot, "request_count": 10}
+
+    class Client:
+        configured = True
+
+        def __init__(self, *, retries):
+            captured["retries"] = retries
+
+    def collect_token(symbol, *, chain, token_address, **kwargs):
+        captured["collect_calls"] = int(captured["collect_calls"]) + 1
+        captured.update(symbol=symbol, chain=chain, token_address=token_address)
+        return refreshed_snapshot
+
+    monkeypatch.setattr("qualla.nansen.NansenClient", Client)
+    monkeypatch.setattr("qualla.nansen.collect_token_dossier", collect_token)
+    monkeypatch.setattr(
+        "qualla.nansen.load_token_store",
+        lambda: {"snapshots": {"WORLD": saved_snapshot}},
+    )
+
+    payload = api_onchain(
+        "WORLD",
+        refresh=True,
+        chain="ethereum",
+        token_address="0xattacker",
+    )
+
+    assert captured == {
+        "collect_calls": 1,
+        "retries": 1,
+        "symbol": "WORLD",
+        "chain": "ethereum",
+        "token_address": "0xsaved",
+    }
+    assert payload["request"]["source_request_count"] == 10
+    assert payload["request"]["credit_estimate"]["per_token_pro"] == 24
+    assert payload["token"]["identity"]["name"] == "World"
+
+
+def test_ui_onchain_refresh_collects_token_dossier_for_exact_identity(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+    token_snapshot = {
+        "schema_version": "qualla-onchain-token.snapshot/v1",
+        "symbol": "WORLD",
+        "chain": "ethereum",
+        "token_address": "0xtoken",
+        "status": "available",
+        "fetched_at": "2026-07-02T08:00:00Z",
+        "request_count": 10,
+        "token_information": {
+            "name": "World",
+            "symbol": "WORLD",
+            "contract_address": "0xtoken",
+            "token_details": {"total_supply": 1_000},
+            "spot_metrics": {"total_holders": 10},
+        },
+        "flows": {},
+    }
+
+    class Client:
+        configured = True
+
+        def __init__(self, *, retries):
+            captured["retries"] = retries
+
+    monkeypatch.setattr("qualla.nansen.NansenClient", Client)
+
+    def collect_token(symbol, *, chain, token_address, **kwargs):
+        captured.update(symbol=symbol, chain=chain, token_address=token_address)
+        return token_snapshot
+
+    monkeypatch.setattr("qualla.nansen.collect_token_dossier", collect_token)
+    monkeypatch.setattr(
+        "qualla.nansen.load_token_store",
+        lambda: {"snapshots": {"WORLD": token_snapshot}},
+    )
+
+    payload = api_onchain(
+        "WORLD",
+        refresh=True,
+        chain="ethereum",
+        token_address="0xtoken",
+    )
+
+    assert captured == {
+        "retries": 1,
+        "symbol": "WORLD",
+        "chain": "ethereum",
+        "token_address": "0xtoken",
+    }
+    assert payload["request"]["source_request_count"] == 10
+    assert payload["token"]["identity"]["name"] == "World"
+    assert payload["token_identity"]["required"] is False
 
 
 def test_ui_auth_session_is_signed_and_expires(monkeypatch) -> None:
@@ -170,3 +468,167 @@ def test_ui_auth_requires_secrets_only_for_public_bind() -> None:
     assert not ui_server._public_bind("127.0.0.1")
     assert not ui_server._public_bind("::1")
     assert ui_server._public_bind("0.0.0.0")
+
+
+def test_ui_positioning_endpoints_fail_soft_without_artifacts(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(ui_server, "LIVE_DATA_DIR", tmp_path)
+
+    rankings = ui_server.api_positioning_rankings()
+    assert rankings["available"] is False
+    assert "rank" in rankings["message"]
+
+    map_payload = ui_server.api_positioning_map("BTC")
+    assert map_payload["available"] is False
+    assert map_payload["coins"] == []
+
+    flow = ui_server.api_positioning_flow()
+    assert flow["available"] is False
+    assert flow["coins"] == []
+
+    calibration = ui_server.api_positioning_calibration()
+    assert calibration["available"] is False
+
+
+def test_ui_positioning_rankings_trims_rows_and_keeps_regime(monkeypatch, tmp_path) -> None:
+    import json as _json
+
+    monkeypatch.setattr(ui_server, "LIVE_DATA_DIR", tmp_path)
+    base = tmp_path / "positioning"
+    base.mkdir(parents=True)
+    (base / "ranker_output.json").write_text(
+        _json.dumps(
+            {
+                "generated_at": "2026-07-07T10:00:00+00:00",
+                "rankings": [
+                    {
+                        "coin": "ZEC",
+                        "direction": "long",
+                        "conviction": 61.5,
+                        "coverage": 0.9,
+                        "top_factors": ["squeeze fuel [weak_hands=0.4]"],
+                        "metrics": {"internal": "should not leak"},
+                        "contributions": {"internal": "should not leak"},
+                    }
+                ],
+                "regime": {"cap_alt_longs": True, "caveat": "thin sample"},
+                "carry": {"ZEC": {"unwind_trigger": True}},
+                "call_budget": {"hypertracker": {"used": 3, "limit": 50}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = ui_server.api_positioning_rankings()
+
+    assert payload["available"] is True
+    row = payload["rankings"][0]
+    assert row["coin"] == "ZEC"
+    assert row["direction"] == "long"
+    assert "metrics" not in row and "contributions" not in row
+    assert payload["regime"]["cap_alt_longs"] is True
+    assert payload["carry"]["ZEC"]["unwind_trigger"] is True
+
+
+def test_ui_positioning_map_flags_stale_snapshots(monkeypatch, tmp_path) -> None:
+    import json as _json
+
+    monkeypatch.setattr(ui_server, "LIVE_DATA_DIR", tmp_path)
+    maps_dir = tmp_path / "positioning" / "maps"
+    maps_dir.mkdir(parents=True)
+    old_stamp = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
+    (maps_dir / "BTC.json").write_text(
+        _json.dumps(
+            {
+                "coin": "BTC",
+                "snapshot_at": old_stamp,
+                "stale_after_minutes": 45,
+                "mark_px": 64000.0,
+                "layers": {},
+                "readouts": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = ui_server.api_positioning_map("")
+
+    assert payload["available"] is True
+    assert payload["coin"] == "BTC"
+    assert payload["coins"] == ["BTC"]
+    assert payload["stale"] is True
+    assert payload["map"]["mark_px"] == 64000.0
+    assert payload["candles"] == []  # no candle CSVs in the temp data dir
+
+    missing = ui_server.api_positioning_map("ETH")
+    assert missing["available"] is False
+    assert missing["coins"] == ["BTC"]
+
+
+def test_ui_positioning_flow_defaults_to_first_mapped_coin(monkeypatch, tmp_path) -> None:
+    import json as _json
+
+    monkeypatch.setattr(ui_server, "LIVE_DATA_DIR", tmp_path)
+    base = tmp_path / "positioning"
+    base.mkdir(parents=True)
+    (base / "flow_output.json").write_text(
+        _json.dumps(
+            {
+                "generated_at": "2026-07-07T10:05:00+00:00",
+                "cascade_ladders": {
+                    "ETH": {"coin": "ETH", "mark_px": 3000.0, "down": {}, "up": {}},
+                    "BTC": {"coin": "BTC", "mark_px": 64000.0, "down": {}, "up": {}},
+                },
+                "sweep_scenarios": {"BTC": [{"trigger_price": 63000.0, "side": "below"}]},
+                "contagion": {"scenarios": [{"shock": -0.03, "breaching_accounts": 0}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    payload = ui_server.api_positioning_flow()
+
+    assert payload["available"] is True
+    assert payload["coins"] == ["BTC", "ETH"]
+    assert payload["coin"] == "BTC"
+    assert payload["sweep_scenarios"][0]["trigger_price"] == 63000.0
+    assert payload["contagion"]["scenarios"][0]["shock"] == -0.03
+
+    eth = ui_server.api_positioning_flow("eth")
+    assert eth["coin"] == "ETH"
+    assert eth["sweep_scenarios"] == []
+
+
+def test_ui_positioning_refresh_validates_kind_and_coalesces(monkeypatch) -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        ui_server.api_positioning_refresh("nonsense")
+
+    # A run already in flight must not spawn a second worker thread.
+    def _forbid_thread(*args, **kwargs):
+        raise AssertionError("refresh should coalesce while running")
+
+    with ui_server._positioning_refresh_lock:
+        ui_server._positioning_refresh_state["running"] = True
+        ui_server._positioning_refresh_state["kind"] = "rank"
+    try:
+        monkeypatch.setattr(ui_server.threading, "Thread", _forbid_thread)
+        status = ui_server.api_positioning_refresh("flow")
+        assert status["running"] is True
+        assert status["kind"] == "rank"
+    finally:
+        with ui_server._positioning_refresh_lock:
+            ui_server._positioning_refresh_state["running"] = False
+            ui_server._positioning_refresh_state["kind"] = None
+
+
+def test_ui_positioning_rank_prefers_live_scan_candidates(monkeypatch, tmp_path) -> None:
+    live = tmp_path / "ui_live"
+    live.mkdir(parents=True)
+    monkeypatch.setattr(ui_server, "LIVE_REPORTS_DIR", live)
+
+    # Without a live scan on disk, fall back to the repo reports dir.
+    assert ui_server._positioning_reports_dir() == ui_server.PROJECT_ROOT / "reports"
+
+    (live / "current_candidates.csv").write_text("coin,side\nZEC,long\n", encoding="utf-8")
+    assert ui_server._positioning_reports_dir() == live

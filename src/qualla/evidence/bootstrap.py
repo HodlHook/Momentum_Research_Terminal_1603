@@ -36,14 +36,16 @@ from .repositories import (
     SQLiteMarketDataRepository,
 )
 from .queries import AssetContextQuery, FundingQuery, TradeQuery
+from .queries import BaseRateQuery
 from .serialization import to_jsonable
 from .storage import DEFAULT_EVIDENCE_DB, EvidenceStore, ImmutableEnvelopeConflict
 
 
 BOOTSTRAP_VERSION = "ui-research-bootstrap/v1"
 BOOTSTRAP_BASE_VERSION = "ui-research-base-rate/v1"
-BOOTSTRAP_OUTCOME_VERSION = "ui-research-short-win/v1"
+BOOTSTRAP_OUTCOME_VERSION = "bounce-failure-target-before-stop-20d/v1"
 BOOTSTRAP_ENABLED_MODULES = (
+    "nansen.smart_money_perp_flow.v1",
     "hyperliquid.relative_strength.v1",
     "hyperliquid.trade_flow_cvd.v1",
     "hyperliquid.positioning.v1",
@@ -79,18 +81,16 @@ def bootstrap_ui_evidence(
     strategy_ids: Iterable[str] | None = None,
     max_per_strategy: int | None = None,
     refresh_revision: datetime | str | None = None,
-    calibration: str = "provisional",
+    calibration: str = "production",
     calibrations_repo: Any | None = None,
     calibration_source: str | Path | None = None,
 ) -> BootstrapResult:
     """Populate the evidence DB from existing local UI strategy data.
 
-    ``calibration="provisional"`` (default) fits in-memory module calibration
-    from prior persisted findings + trade outcomes so the modules emit real
-    log-likelihood ratios.  ``calibration="none"`` reproduces the older neutral
-    behaviour.  Pass ``calibrations_repo`` to supply a prebuilt repository (e.g.
-    fitted from a different source DB when regenerating into a fresh database),
-    or ``calibration_source`` to fit from a DB other than the write target.
+    ``calibration="production"`` (default) resolves only explicitly released,
+    compatible artifacts from SQLite. ``calibration="provisional"`` exposes
+    candidate research fits for diagnostics, but they remain neutral and cannot
+    change displayed probability. ``calibration="none"`` disables calibration.
     """
     from qualla.storage import load_candles
     from qualla.ui_server import STRATEGIES, load_strategy_trades
@@ -105,10 +105,16 @@ def bootstrap_ui_evidence(
     calibrations: Any = EmptyCalibrationRepository()
     if calibrations_repo is not None:
         calibrations = calibrations_repo
+    elif calibration == "production":
+        from .repositories import SQLiteCalibrationRepository
+
+        calibrations = SQLiteCalibrationRepository(store)
     elif calibration == "provisional":
         from .provisional_calibration import build_provisional_calibration
 
         calibrations = build_provisional_calibration(calibration_source or database)
+    elif calibration != "none":
+        raise ValueError("calibration must be 'production', 'provisional', or 'none'")
     registry = default_registry()
     skipped: list[Mapping[str, Any]] = []
     ratings_written = 0
@@ -125,7 +131,7 @@ def bootstrap_ui_evidence(
             skipped.append({"strategy_id": strategy_id, "reason": "required_trade_columns_missing"})
             continue
 
-        base_rate = _strategy_base_rate(trades)
+        research_base_rate = _strategy_base_rate(trades)
         rows = _latest_trade_per_coin(trades)
         if max_per_strategy is not None:
             rows = rows.head(max(0, int(max_per_strategy)))
@@ -158,7 +164,7 @@ def bootstrap_ui_evidence(
                     market_data=market_data,
                     instruments=instruments,
                     collector_store=store,
-                    base_rate=base_rate,
+                    base_rate=research_base_rate,
                     refresh_revision=refresh_at,
                     calibrations=calibrations,
                 )
@@ -166,6 +172,7 @@ def bootstrap_ui_evidence(
                     context,
                     enabled=BOOTSTRAP_ENABLED_MODULES,
                 ).findings
+                base_rate = _released_base_rate(context) or research_base_rate
                 rating = rate_evidence(
                     context,
                     findings,
@@ -173,9 +180,8 @@ def bootstrap_ui_evidence(
                     registry_version=registry.version,
                     module_caps=registry.module_caps,
                     summary=(
-                        "Research bootstrap rating from local strategy/candle data. "
-                        "Use this for module diagnostics; production odds require "
-                        "published walk-forward calibration artifacts."
+                        "Evidence checks were built automatically from the saved "
+                        "setup record and local market data."
                     ),
                     missing=("research_bootstrap",),
                 )
@@ -237,6 +243,49 @@ def _strategy_base_rate(trades: pd.DataFrame) -> BaseRateInput:
         failure_probability=float(probability),
         calibration_version=f"{BOOTSTRAP_BASE_VERSION}:{sample_size}",
         reliability=reliability,
+        production=False,
+        released=False,
+    )
+
+
+def _released_base_rate(context: EvidenceContext) -> BaseRateInput | None:
+    repository = getattr(context, "calibrations", None)
+    if repository is None or not hasattr(repository, "base_rate"):
+        return None
+    try:
+        artifact = repository.base_rate(
+            BaseRateQuery(
+                strategy_id=context.strategy_id,
+                strategy_version=context.strategy_version,
+                setup_side=context.setup_side,
+                outcome_version=context.outcome_version,
+                data_mode=context.data_mode,
+                calibration_as_of=context.calibration_as_of,
+                market_regime=context.market_regime,
+                analysis_interval=context.analysis_interval,
+            )
+        )
+    except Exception:
+        return None
+    if artifact is None:
+        return None
+
+    def value(name: str, default: Any = None) -> Any:
+        if isinstance(artifact, Mapping):
+            return artifact.get(name, default)
+        return getattr(artifact, name, default)
+
+    probability = value(
+        "failure_probability",
+        value("base_failure_probability"),
+    )
+    version = value("calibration_version", value("version"))
+    if probability is None or not version:
+        return None
+    return BaseRateInput(
+        failure_probability=float(probability),
+        calibration_version=str(version),
+        reliability=float(value("reliability", 0.0)),
         production=True,
         released=True,
     )
@@ -311,6 +360,10 @@ def _context_from_trade_row(
     }
     capabilities.update(local_capabilities)
     capabilities.update(collector_capabilities)
+    smart_money_metadata = _smart_money_metadata(coin, evaluation_at=evaluation_at)
+    if smart_money_metadata is not None:
+        metadata["nansen_smart_money"] = smart_money_metadata
+        capabilities.add("nansen_smart_money_perp_trades")
     setup_id = _setup_id(
         strategy_id=strategy_id,
         strategy_version=strategy_version,
@@ -463,6 +516,31 @@ def refresh_ui_evidence(
 
     finished_at = datetime.now(timezone.utc)
     collected["finished_at"] = finished_at
+    trade_errors = sum(
+        1 for item in errors if item.get("scope") == "recent_trades"
+    )
+    try:
+        store.put_source_health(
+            {
+                "source_id": "hyperliquid.ws.mainnet",
+                "observed_at": finished_at,
+                "status": "degraded" if trade_errors else "healthy",
+                "capabilities": ("trades",),
+                "metrics": {
+                    "collection_mode": "recent_trades_seed",
+                    "symbols_requested": len(symbols),
+                    "symbols_recorded": len(collected["trades"]),
+                    "messages": len(collected["trades"]),
+                    "trades_saved": sum(
+                        int(item.get("trades_saved") or 0)
+                        for item in collected["trades"]
+                    ),
+                    "collection_issues": trade_errors,
+                },
+            }
+        )
+    except ImmutableEnvelopeConflict:
+        pass
     bootstrap = bootstrap_ui_evidence(
         database=database,
         strategy_ids=selected_ids,
@@ -618,6 +696,49 @@ def _local_module_metadata(
         )
 
     return metadata, capabilities
+
+
+def _smart_money_metadata(
+    coin: str,
+    *,
+    evaluation_at: datetime,
+) -> dict[str, Any] | None:
+    from qualla.nansen import load_smart_money_snapshot
+
+    snapshot = load_smart_money_snapshot(coin)
+    if not isinstance(snapshot, Mapping):
+        return None
+    if str(snapshot.get("status") or "") not in {"available", "stale"}:
+        return None
+    fetched_at = snapshot.get("fetched_at")
+    if not fetched_at:
+        return None
+    try:
+        fetched = _utc(fetched_at, "smart_money.fetched_at")
+    except (TypeError, ValueError):
+        return None
+    if fetched > evaluation_at:
+        return None
+    keys = (
+        "schema_version",
+        "symbol",
+        "status",
+        "fetched_at",
+        "window_hours",
+        "dominant",
+        "buy_value_usd",
+        "sell_value_usd",
+        "gross_value_usd",
+        "net_value_usd",
+        "flow_imbalance",
+        "buy_count",
+        "sell_count",
+        "unknown_count",
+        "trade_count",
+        "trader_count",
+        "latest_trade_at",
+    )
+    return {key: snapshot.get(key) for key in keys}
 
 
 def _price_buckets_from_candles(

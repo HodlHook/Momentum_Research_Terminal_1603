@@ -274,7 +274,16 @@ class EvidenceRegistry:
                     module_name=descriptor.module_name,
                     correlation_group=descriptor.correlation_group,
                 )
-                findings.append(finalize_finding(finding, descriptor.module_cap))
+                findings.append(
+                    finalize_finding(
+                        finding,
+                        descriptor.module_cap,
+                        artifact_released=(
+                            finding.calibration_status
+                            == CalibrationStatus.WALK_FORWARD_CALIBRATED
+                        ),
+                    )
+                )
             except Exception as exc:
                 findings.append(
                     _synthetic_error(descriptor, context, "evaluation", exc)
@@ -430,6 +439,20 @@ def _synthetic_finding(
 
 
 BUILTIN_DESCRIPTORS = (
+    ModuleDescriptor(
+        module_id="nansen.smart_money_perp_flow.v1",
+        module_name="Smart Money Perp Flow",
+        import_path="qualla.evidence.modules.nansen_smart_money_flow",
+        factory_name="NansenSmartMoneyFlowModule",
+        correlation_group="smart-money",
+        required_capabilities=frozenset({"nansen_smart_money_perp_trades"}),
+        optional_capabilities=frozenset(),
+        default_enabled=True,
+        module_cap=0.55,
+        priority=5,
+        applicable_sides=frozenset({"long", "short"}),
+        applicable_venues=frozenset({"hyperliquid"}),
+    ),
     ModuleDescriptor(
         module_id="hyperliquid.relative_strength.v1",
         module_name="Hyperliquid Relative Strength",

@@ -19,6 +19,7 @@ calibrated; every other module stays neutral, exactly as before.
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Mapping
@@ -26,6 +27,7 @@ from typing import Any, Mapping
 import pandas as pd
 
 from .calibration.base_rate import fit_module_calibration
+from .contracts import CalibrationStatus
 
 # Findings in these calibration states have no usable score, so we never try to
 # calibrate them (they stay provisional / unavailable as the engine intends).
@@ -39,6 +41,24 @@ _DEFAULT_MIN_SAMPLES = 25
 # the live "Today" scan, which has no closed outcomes yet) falls back to a
 # pooled-across-strategies fit under this key.
 _POOL = "__pooled__"
+
+
+@dataclass(frozen=True)
+class _CandidateArtifact:
+    """Expose research fits without allowing them to masquerade as released."""
+
+    artifact: Any
+
+    @property
+    def calibration_status(self) -> CalibrationStatus:
+        return CalibrationStatus.PROVISIONAL
+
+    @property
+    def publication_status(self) -> str:
+        return "candidate"
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.artifact, name)
 
 
 class ProvisionalCalibrationRepository:
@@ -66,10 +86,11 @@ class ProvisionalCalibrationRepository:
     def module_artifact(self, query: Any) -> Any | None:
         strategy_id = getattr(query, "strategy_id", None)
         module_id = getattr(query, "module_id", None)
-        return (
+        artifact = (
             self._modules.get((strategy_id, module_id))
             or self._modules.get((_POOL, module_id))
         )
+        return None if artifact is None else _CandidateArtifact(artifact)
 
 
 def build_provisional_calibration(

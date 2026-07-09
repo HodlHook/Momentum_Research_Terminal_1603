@@ -12,6 +12,7 @@ own shared firm password and signed session cookie behind that HTTPS endpoint.
    - `QUALLA_AUTH_PASSWORD`: a long shared firm password, distinct from every
      other account password.
    - `ANTHROPIC_API_KEY`: server-side key for the Helper page.
+   - `NANSEN_API_KEY`: server-side key for Smart Money setup enrichment.
    - `COINGECKO_API_KEY`: optional for more reliable market-cap enrichment.
 4. Create the Blueprint and wait until `/healthz` passes.
 5. Open the generated `https://qualla-terminal-….onrender.com` address and log
@@ -28,6 +29,9 @@ historical strategy reports. On the first boot, the entrypoint copies the seed
 onto `/app/data`; later deploys preserve the mounted disk.
 
 - A live candle pull and setup scan starts at boot.
+- Each completed live scan records a 24-hour Smart Money snapshot per candidate.
+- Automatic scans reuse a Smart Money snapshot for four hours to control API
+  credit use. The manual Today refresh bypasses this cache.
 - Live setups refresh every 3,600 seconds.
 - Evidence collection starts at boot and repeats every 1,800 seconds.
 - The Today refresh button can still request an immediate live scan.

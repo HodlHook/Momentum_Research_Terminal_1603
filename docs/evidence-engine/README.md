@@ -1,5 +1,8 @@
 # Hyperliquid Evidence Engine
 
+Production calibration and release procedure:
+[PRODUCTION_CALIBRATION.md](PRODUCTION_CALIBRATION.md).
+
 This directory contains the implementation plan and module specifications for
 the optional, Hyperliquid-first evidence and probability rating system.
 
