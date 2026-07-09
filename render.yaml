@@ -23,11 +23,13 @@ services:
       - key: QUALLA_SESSION_TTL_HOURS
         value: "12"
       - key: QUALLA_LIVE_REFRESH_INTERVAL_S
-        value: "3600"
+        value: "86400"
       - key: QUALLA_SMART_MONEY_MIN_REFRESH_S
         value: "14400"
+      - key: QUALLA_EVIDENCE_AUTO_REFRESH
+        value: "1"
       - key: QUALLA_EVIDENCE_COLLECTOR_INTERVAL_S
-        value: "1800"
+        value: "86400"
       - key: QUALLA_CHAT_MODEL
         value: claude-opus-4-8
     disk:
