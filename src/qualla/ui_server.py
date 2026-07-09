@@ -557,6 +557,7 @@ def api_onchain(
         analyze_token_dossier,
         collect_token_dossier,
         TOKEN_FLOW_LABELS,
+        load_smart_money_store,
         load_token_store,
     )
 
@@ -640,14 +641,52 @@ def api_onchain(
         for key in sorted(snapshots)
         if not normalized or key == normalized
     ]
+    smart_money_store = load_smart_money_store()
+    smart_money_snapshots = {
+        str(key).strip().upper(): dict(value)
+        for key, value in (smart_money_store.get("snapshots") or {}).items()
+        if str(key).strip() and isinstance(value, dict)
+    }
+    live_symbols = {
+        str(value or "").strip().upper()
+        for value in _live_candidate_subjects()
+        if str(value or "").strip()
+    }
+    if normalized:
+        smart_money_symbols = [normalized] if normalized in smart_money_snapshots else []
+    else:
+        current_smart_money_symbols = sorted(live_symbols & set(smart_money_snapshots))
+        smart_money_symbols = current_smart_money_symbols or sorted(smart_money_snapshots)
+    perp_cards = [
+        {
+            "schema_version": "onchain-smart-money-perp-card/v1",
+            "symbol": key,
+            "status": smart_money_snapshots[key].get("status") or "unavailable",
+            "source": "nansen_smart_money_perp_flow",
+            "updated_at": smart_money_snapshots[key].get("fetched_at")
+            or smart_money_snapshots[key].get("last_attempt_at"),
+            "smart_money": _smart_money_payload(smart_money_snapshots[key]),
+        }
+        for key in smart_money_symbols
+    ]
     selected_card = cards[0] if cards else None
+    selected_perp_card = perp_cards[0] if perp_cards else None
     # Each flow label can span two pages now that history covers 180 days.
     per_token_pro_credits = 12 + 2 * len(TOKEN_FLOW_LABELS)
     return {
         "schema_version": "onchain-analysis/v1",
-        "symbol": selected_card.get("symbol") if selected_card else normalized,
-        "status": selected_card.get("status") if selected_card else "not_collected",
+        "symbol": (
+            selected_card.get("symbol")
+            if selected_card
+            else selected_perp_card.get("symbol") if selected_perp_card else normalized
+        ),
+        "status": (
+            selected_card.get("status")
+            if selected_card
+            else selected_perp_card.get("status") if selected_perp_card else "not_collected"
+        ),
         "cards": cards,
+        "perp_cards": perp_cards,
         "token": selected_card.get("token") if selected_card else analyze_token_dossier(None),
         "token_identity": selected_card.get("token_identity") if selected_card else {
             "chain": None,
@@ -655,6 +694,7 @@ def api_onchain(
             "required": True,
         },
         "available_symbols": sorted(snapshots),
+        "available_perp_symbols": sorted(smart_money_snapshots),
         "request": {
             "source_request_count": request_count,
             "mode": "fresh" if refresh else "cached",

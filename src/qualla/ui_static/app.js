@@ -2379,24 +2379,27 @@ async function loadOnchain(force = false) {
 
 function renderOnchain(payload) {
   const cards = Array.isArray(payload?.cards) ? payload.cards : [];
-  if (!cards.length) {
+  const perpCards = Array.isArray(payload?.perp_cards) ? payload.perp_cards : [];
+  const ready = cards.filter((card) => onchainCardHasData(card));
+  const readyPerp = perpCards.filter((card) => onchainPerpCardHasData(card));
+  if (!ready.length && !readyPerp.length) {
     els.onchainContent.hidden = true;
     els.onchainUnavailable.hidden = false;
-    els.onchainUnavailableTitle.textContent = "No approved token snapshots";
-    els.onchainUnavailableCopy.textContent = "The daily production refresh resolves approved contracts and collects available Nansen snapshots automatically.";
+    els.onchainUnavailableTitle.textContent = "No Nansen snapshots yet";
+    els.onchainUnavailableCopy.textContent = "The daily production refresh collects smart-money perp flow for setup coins and token-contract dossiers where a supported contract exists.";
     return;
   }
 
   els.onchainUnavailable.hidden = true;
   els.onchainContent.hidden = false;
   els.onchainCards.replaceChildren();
-  // Only tokens with something to plot get a card; approved tokens without a
-  // usable snapshot are simply left off the page.
-  const ready = cards.filter((card) => onchainCardHasData(card));
   ready.forEach((card) => {
     els.onchainCards.appendChild(createOnchainTokenCard(card));
   });
-  els.onchainCards.hidden = ready.length === 0;
+  readyPerp.forEach((card) => {
+    els.onchainCards.appendChild(createOnchainPerpCard(card));
+  });
+  els.onchainCards.hidden = ready.length + readyPerp.length === 0;
   requestAnimationFrame(drawOnchainCharts);
 }
 
@@ -2414,6 +2417,16 @@ function onchainCardHasData(card) {
     && categories.some((category) => onchainCategoryHasData(category));
   const hasHolderList = Array.isArray(token.holders) && token.holders.length > 0;
   return hasMarket || hasTimeline || hasCategories || hasHolderList;
+}
+
+function onchainPerpCardHasData(card) {
+  const smart = card?.smart_money || {};
+  return Boolean(
+    smart.fetched_at
+    || smart.latest_trade_at
+    || positiveNumber(smart.gross_value_usd)
+    || positiveNumber(smart.trade_count)
+  );
 }
 
 function positiveNumber(value) {
@@ -2840,6 +2853,157 @@ function createOnchainTokenCard(card) {
   if (scoreGrid.childElementCount) article.append(scoreGrid);
   article.append(categoryList, chartSection, meta);
   return article;
+}
+
+function createOnchainPerpCard(card) {
+  const smart = card?.smart_money || {};
+  const symbol = String(card?.symbol || smart.symbol || "TOKEN").toUpperCase();
+  const dominant = String(smart.dominant || "unknown");
+  const tone = onchainSmartMoneyTone(dominant, smart.net_value_usd);
+  const article = document.createElement("article");
+  article.className = "onchain-token-card onchain-perp-card";
+  article.dataset.symbol = symbol;
+
+  const masthead = document.createElement("section");
+  masthead.className = "onchain-card-masthead";
+  const identityBlock = document.createElement("div");
+  identityBlock.className = "onchain-card-identity";
+  identityBlock.appendChild(onchainTokenLogo(symbol, null));
+  const titleBlock = document.createElement("div");
+  const chain = document.createElement("p");
+  chain.className = "eyebrow";
+  chain.textContent = "Nansen smart money";
+  const heading = document.createElement("h3");
+  heading.textContent = symbol;
+  const source = document.createElement("a");
+  source.textContent = "Hyperliquid perp flow";
+  source.removeAttribute("href");
+  titleBlock.append(chain, heading, source);
+  identityBlock.appendChild(titleBlock);
+
+  const quote = document.createElement("div");
+  quote.className = "onchain-card-quote";
+  const net = document.createElement("strong");
+  net.textContent = nullableSignedMoney(smart.net_value_usd);
+  const label = document.createElement("span");
+  label.textContent = onchainSmartMoneyLabel(dominant);
+  label.dataset.tone = tone;
+  const window = document.createElement("small");
+  window.textContent = onchainSmartMoneyWindow(smart.window_hours);
+  quote.append(net, label, window);
+  masthead.append(identityBlock, quote);
+
+  const read = createOnchainPerpRead(smart);
+
+  const marketStrip = document.createElement("dl");
+  marketStrip.className = "onchain-market-strip";
+  appendOnchainMetric(marketStrip, "Buy flow", nullableMoney(smart.buy_value_usd));
+  appendOnchainMetric(marketStrip, "Sell flow", nullableMoney(smart.sell_value_usd));
+  appendOnchainMetric(marketStrip, "Gross", nullableMoney(smart.gross_value_usd));
+  appendOnchainMetric(
+    marketStrip,
+    "Imbalance",
+    numericOrNull(smart.flow_imbalance) === null ? "--" : fmtSignedPct(smart.flow_imbalance, 0)
+  );
+
+  const flow = createOnchainPerpFlow(smart);
+
+  const meta = document.createElement("footer");
+  meta.className = "onchain-card-meta";
+  const updated = document.createElement("span");
+  updated.textContent = smart.fetched_at
+    ? `Updated ${evidenceTimestamp(smart.fetched_at)}`
+    : smart.last_attempt_at ? `Attempted ${evidenceTimestamp(smart.last_attempt_at)}` : "No successful fetch";
+  const latest = document.createElement("span");
+  latest.textContent = smart.latest_trade_at
+    ? `Latest trade ${evidenceTimestamp(smart.latest_trade_at)}`
+    : "No latest trade timestamp";
+  meta.append(updated, latest);
+
+  article.append(masthead, read, marketStrip, flow, meta);
+  return article;
+}
+
+function createOnchainPerpRead(smart) {
+  const dominant = String(smart?.dominant || "unknown");
+  const read = document.createElement("section");
+  read.className = "onchain-card-read";
+  const primary = document.createElement("div");
+  primary.className = "onchain-read-primary";
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = "Native/perp read";
+  const heading = document.createElement("h4");
+  heading.textContent = onchainSmartMoneyHeading(dominant, smart?.net_value_usd);
+  const copy = document.createElement("p");
+  const buy = nullableMoney(smart?.buy_value_usd);
+  const sell = nullableMoney(smart?.sell_value_usd);
+  copy.textContent = `Nansen labeled wallets show ${nullableSignedMoney(smart?.net_value_usd)} net flow on the latest Hyperliquid page: ${buy} bought against ${sell} sold.`;
+  primary.append(eyebrow, heading, copy);
+
+  const facts = document.createElement("dl");
+  facts.className = "onchain-read-facts";
+  appendOnchainMetric(facts, "Trades", Number(smart?.trade_count || 0).toLocaleString("en"));
+  appendOnchainMetric(facts, "Traders", Number(smart?.trader_count || 0).toLocaleString("en"));
+  appendOnchainMetric(facts, "State", evidenceLabel(smart?.status || "unavailable"));
+  read.append(primary, facts);
+  return read;
+}
+
+function createOnchainPerpFlow(smart) {
+  const buy = Math.max(0, Number(smart?.buy_value_usd || 0));
+  const sell = Math.max(0, Number(smart?.sell_value_usd || 0));
+  const total = buy + sell;
+  const buyPct = total > 0 ? buy / total * 100 : 50;
+  const sellPct = total > 0 ? sell / total * 100 : 50;
+  const section = document.createElement("section");
+  section.className = "onchain-perp-flow";
+  const rail = document.createElement("div");
+  rail.className = "onchain-perp-flow-bar";
+  const buyFill = document.createElement("span");
+  buyFill.className = "is-buy";
+  buyFill.style.flexBasis = `${buyPct}%`;
+  const sellFill = document.createElement("span");
+  sellFill.className = "is-sell";
+  sellFill.style.flexBasis = `${sellPct}%`;
+  rail.append(buyFill, sellFill);
+  const detail = document.createElement("p");
+  detail.textContent = `${Number(smart?.buy_count || 0).toLocaleString("en")} buys · ${Number(smart?.sell_count || 0).toLocaleString("en")} sells`;
+  section.append(rail, detail);
+  return section;
+}
+
+function onchainSmartMoneyLabel(dominant) {
+  const labels = {
+    buying: "Net buying",
+    selling: "Net selling",
+    mixed: "Mixed",
+    no_activity: "No activity",
+    unknown: "Unknown",
+  };
+  return labels[dominant] || evidenceLabel(dominant || "unknown");
+}
+
+function onchainSmartMoneyHeading(dominant, netValue) {
+  const net = numericOrNull(netValue);
+  if (dominant === "buying" || (net !== null && net > 0)) return "Smart money is buying";
+  if (dominant === "selling" || (net !== null && net < 0)) return "Smart money is selling";
+  if (dominant === "mixed") return "Smart money flow is mixed";
+  if (dominant === "no_activity") return "No smart-money prints";
+  return "Smart-money flow unavailable";
+}
+
+function onchainSmartMoneyTone(dominant, netValue) {
+  const net = numericOrNull(netValue);
+  if (dominant === "selling" || (net !== null && net < 0)) return "down";
+  return "up";
+}
+
+function onchainSmartMoneyWindow(value) {
+  const hours = numericOrNull(value);
+  if (hours === null || hours <= 0) return "Latest page";
+  if (hours < 48) return `${hours.toFixed(hours >= 10 ? 0 : 1)}h window`;
+  return `${(hours / 24).toFixed(hours >= 240 ? 0 : 1)}d window`;
 }
 
 function appendOnchainMetric(host, label, value) {
@@ -3798,6 +3962,10 @@ function drawOnchainEmptyChart(ctx, width, height, text, colors) {
 function fmtSignedMoney(value) {
   const number = Number(value || 0);
   return `${number > 0 ? "+" : number < 0 ? "−" : ""}${fmtMoney(Math.abs(number))}`;
+}
+
+function nullableSignedMoney(value) {
+  return numericOrNull(value) === null ? "—" : fmtSignedMoney(value);
 }
 
 function nullableMoney(value) {

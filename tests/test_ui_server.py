@@ -267,6 +267,75 @@ def test_ui_smart_money_payload_only_exposes_exact_markers_on_chart() -> None:
     assert "trades" not in chart
 
 
+def test_ui_onchain_returns_smart_money_perp_cards_for_native_setups(monkeypatch) -> None:
+    monkeypatch.setattr(ui_server, "_approved_onchain_tokens", lambda: {})
+    monkeypatch.setattr(ui_server, "_live_candidate_subjects", lambda: {"SOL", "BCH"})
+    monkeypatch.setattr(
+        "qualla.nansen.load_token_store",
+        lambda: {"snapshots": {}},
+    )
+    monkeypatch.setattr(
+        "qualla.nansen.load_smart_money_store",
+        lambda: {
+            "schema_version": "qualla-smart-money.store/v1",
+            "updated_at": "2026-07-10T00:05:00Z",
+            "snapshots": {
+                "SOL": {
+                    "symbol": "SOL",
+                    "status": "available",
+                    "fetched_at": "2026-07-10T00:05:00Z",
+                    "window_hours": 23.5,
+                    "dominant": "buying",
+                    "buy_value_usd": 500_000,
+                    "sell_value_usd": 125_000,
+                    "gross_value_usd": 625_000,
+                    "net_value_usd": 375_000,
+                    "flow_imbalance": 0.6,
+                    "buy_count": 8,
+                    "sell_count": 3,
+                    "trade_count": 11,
+                    "trader_count": 5,
+                    "latest_trade_at": "2026-07-10T00:00:00Z",
+                },
+                "BCH": {
+                    "symbol": "BCH",
+                    "status": "available",
+                    "fetched_at": "2026-07-10T00:05:00Z",
+                    "dominant": "selling",
+                    "buy_value_usd": 50_000,
+                    "sell_value_usd": 250_000,
+                    "gross_value_usd": 300_000,
+                    "net_value_usd": -200_000,
+                    "flow_imbalance": -0.666667,
+                    "buy_count": 2,
+                    "sell_count": 7,
+                    "trade_count": 9,
+                    "trader_count": 4,
+                    "latest_trade_at": "2026-07-10T00:01:00Z",
+                },
+                "OLD": {
+                    "symbol": "OLD",
+                    "status": "available",
+                    "fetched_at": "2026-07-01T00:05:00Z",
+                    "dominant": "buying",
+                    "gross_value_usd": 10_000,
+                    "net_value_usd": 10_000,
+                },
+            },
+        },
+    )
+
+    payload = api_onchain("")
+
+    assert payload["cards"] == []
+    assert {card["symbol"] for card in payload["perp_cards"]} == {"SOL", "BCH"}
+    sol = next(card for card in payload["perp_cards"] if card["symbol"] == "SOL")
+    assert sol["source"] == "nansen_smart_money_perp_flow"
+    assert sol["smart_money"]["dominant"] == "buying"
+    assert sol["smart_money"]["net_value_usd"] == 375_000
+    assert "trades" not in sol["smart_money"]
+
+
 def test_ui_onchain_returns_cached_token_cards(monkeypatch) -> None:
     token_snapshot = {
         "schema_version": "qualla-onchain-token.snapshot/v1",
@@ -300,6 +369,8 @@ def test_ui_onchain_returns_cached_token_cards(monkeypatch) -> None:
         "qualla.nansen.load_token_store",
         lambda: {"snapshots": {"WORLD": token_snapshot}},
     )
+    monkeypatch.setattr(ui_server, "_approved_onchain_tokens", lambda: {})
+    monkeypatch.setattr(ui_server, "_live_candidate_subjects", lambda: set())
 
     payload = api_onchain("")
 
