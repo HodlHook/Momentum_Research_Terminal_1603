@@ -549,7 +549,7 @@ async function onCoinChange(value) {
 function bindEvents() {
   els.todayViewButton.addEventListener("click", () => setView("today"));
   els.storyViewButton.addEventListener("click", () => setView("story"));
-  els.todayRefresh.addEventListener("click", () => loadToday(true));
+  els.todayRefresh?.addEventListener("click", () => loadToday(true));
   els.chartViewButton.addEventListener("click", () => openChartView());
   els.evidenceViewButton.addEventListener("click", () => openEvidenceView());
   els.onchainViewButton?.addEventListener("click", () => setView("onchain"));
@@ -569,9 +569,9 @@ function bindEvents() {
     app.positioningFlowCoin = els.positioningFlowCoin.value;
     loadPositioningFlow();
   });
-  els.evidenceRefresh.addEventListener("click", () => refreshEvidence(true));
+  els.evidenceRefresh?.addEventListener("click", () => refreshEvidence(true));
   els.screenerViewButton.addEventListener("click", () => setView("screener"));
-  els.screenerRefresh.addEventListener("click", () => loadScreener(true));
+  els.screenerRefresh?.addEventListener("click", () => loadScreener(true));
   els.onchainRefresh?.addEventListener("click", () => loadOnchain(true));
   els.researchMenuButton?.addEventListener("click", () => toggleResearchMenu());
   document.addEventListener("click", (event) => {
@@ -1222,7 +1222,7 @@ function renderEvidenceEmpty(rating) {
   const coin = app.coin || rating?.subject || "this coin";
   setEvidenceUnavailable(
     "No complete module reads yet",
-    `No module has returned a complete read for ${coin}. Modules still collecting or missing their data are not shown. Use “Refresh evidence” to try again.`,
+    `No module has returned a complete read for ${coin}. Modules still collecting or missing their data are not shown until the next production refresh completes.`,
     "No module reads",
     "static"
   );
@@ -1244,7 +1244,7 @@ function evidenceRefreshSummary(payload) {
   if (sourceHealth.status) parts.push(`sources ${sourceHealth.status}`);
   if (errors) parts.push(`${errors} issue${errors === 1 ? "" : "s"}`);
   if (payload?.error && !errors) parts.push(payload.error);
-  return parts.join(" · ") || "Refresh evidence";
+  return parts.join(" · ") || "Evidence refresh pending";
 }
 
 function renderEvidenceRefreshStatus(payload) {
@@ -1252,10 +1252,10 @@ function renderEvidenceRefreshStatus(payload) {
   const refreshing = !!payload?.refreshing;
   els.evidenceRefresh.disabled = refreshing;
   els.evidenceRefresh.textContent = refreshing
-    ? "Refreshing evidence…"
-    : payload?.computed_at
-      ? `Evidence ${fmtClock(payload.computed_at)}`
-      : "Refresh evidence";
+      ? "Refreshing evidence…"
+      : payload?.computed_at
+        ? `Evidence ${fmtClock(payload.computed_at)}`
+        : "Evidence pending";
   els.evidenceRefresh.title = evidenceRefreshSummary(payload);
 }
 
@@ -1306,7 +1306,7 @@ async function refreshEvidence(force = false) {
   } catch (error) {
     if (!els.evidenceRefresh) return;
     els.evidenceRefresh.disabled = false;
-    els.evidenceRefresh.textContent = "Refresh evidence";
+    els.evidenceRefresh.textContent = "Evidence pending";
     els.evidenceRefresh.title = `Evidence refresh failed: ${error.message}`;
   }
 }
@@ -1402,7 +1402,7 @@ async function loadEvidence() {
     setEvidenceUnavailable(
       absent ? "No module reads recorded yet" : "Evidence ledger is unavailable",
       absent
-        ? `No evidence modules have been persisted for ${app.coin || "this coin"} yet. Use “Refresh evidence” to collect them.`
+        ? `No evidence modules have been persisted for ${app.coin || "this coin"} yet. The daily production refresh collects them automatically.`
         : "The saved evidence record could not be read. Chart research and setup detection remain unchanged.",
       absent ? "No module reads" : "Evidence service unavailable"
     );
@@ -1541,8 +1541,10 @@ function renderEvidenceModules(findings) {
 
 /* ---------- Today: live scan ---------- */
 async function loadToday(force = false) {
-  els.todayRefresh.disabled = true;
-  els.todayRefresh.textContent = force ? "Refreshing…" : "Refresh data";
+  if (els.todayRefresh) {
+    els.todayRefresh.disabled = true;
+    els.todayRefresh.textContent = force ? "Refreshing…" : "Loading…";
+  }
   try {
     const payload = await api(force ? "/api/today/refresh" : "/api/today/full");
     renderToday(payload);
@@ -1550,7 +1552,7 @@ async function loadToday(force = false) {
     if (!payload.refreshing) refreshEvidence(false);
   } catch (error) {
     els.todayMeta.textContent = `Scan error: ${error.message}`;
-    els.todayRefresh.disabled = false;
+    if (els.todayRefresh) els.todayRefresh.disabled = false;
   }
 }
 
@@ -1591,8 +1593,10 @@ function renderToday(payload) {
   const candidates = payload.candidates || [];
   els.todayCount.textContent = candidates.length;
   els.todayMeta.textContent = todayMetaText(payload);
-  els.todayRefresh.disabled = !!payload.refreshing;
-  els.todayRefresh.textContent = payload.refreshing ? "Refreshing…" : "Refresh data";
+  if (els.todayRefresh) {
+    els.todayRefresh.disabled = !!payload.refreshing;
+    els.todayRefresh.textContent = payload.refreshing ? "Refreshing…" : "Loaded";
+  }
 
   // Keep the Evidence view's coin tabs in sync with today's setups.
   app.todayCoins = candidates.map((c) => c.coin).filter(Boolean);
@@ -1693,7 +1697,7 @@ function candidateFact(label, value, help) {
 
 function smartMoneyBlockHtml(smart) {
   if (!smart) {
-    return `<div class="cand-smart-money cand-smart-money-none">Smart Money · no snapshot yet. Refresh data to fetch one.</div>`;
+    return `<div class="cand-smart-money cand-smart-money-none">Smart Money · pending daily refresh</div>`;
   }
   const status = String(smart.status || "unavailable");
   if (!["available", "stale"].includes(status)) {
@@ -2343,8 +2347,10 @@ const ONCHAIN_SCALE_LABELS = {
 
 async function loadOnchain(force = false) {
   const request = ++app.onchainRequest;
-  els.onchainRefresh.disabled = true;
-  els.onchainRefresh.textContent = force ? "Refreshing approved tokens..." : "Loading snapshots...";
+  if (els.onchainRefresh) {
+    els.onchainRefresh.disabled = true;
+    els.onchainRefresh.textContent = force ? "Refreshing approved tokens..." : "Loading snapshots...";
+  }
   try {
     const payload = await api(
       "/api/onchain",
@@ -2363,8 +2369,10 @@ async function loadOnchain(force = false) {
     renderOnchainError(error);
   } finally {
     if (request === app.onchainRequest) {
-      els.onchainRefresh.disabled = false;
-      els.onchainRefresh.textContent = "Refresh approved tokens";
+      if (els.onchainRefresh) {
+        els.onchainRefresh.disabled = false;
+        els.onchainRefresh.textContent = "Loaded";
+      }
     }
   }
 }
@@ -2375,7 +2383,7 @@ function renderOnchain(payload) {
     els.onchainContent.hidden = true;
     els.onchainUnavailable.hidden = false;
     els.onchainUnavailableTitle.textContent = "No approved token snapshots";
-    els.onchainUnavailableCopy.textContent = "Approve contracts with QUALLA_ONCHAIN_TOKENS=\"SYMBOL:chain:address\" or data/onchain/tokens.json. The page does not accept pasted addresses.";
+    els.onchainUnavailableCopy.textContent = "The daily production refresh resolves approved contracts and collects available Nansen snapshots automatically.";
     return;
   }
 
@@ -3879,8 +3887,10 @@ function humanList(items) {
 async function loadScreener(force = false) {
   if (!force && app.screenerLoaded) return;
   const endpoint = force ? "/api/screener/refresh" : "/api/screener";
-  els.screenerRefresh.disabled = true;
-  els.screenerRefresh.textContent = force ? "Collecting…" : "Loading…";
+  if (els.screenerRefresh) {
+    els.screenerRefresh.disabled = true;
+    els.screenerRefresh.textContent = force ? "Collecting…" : "Loading…";
+  }
   try {
     const payload = await api(endpoint, {
       venue: els.screenerVenue.value,
@@ -3896,8 +3906,10 @@ async function loadScreener(force = false) {
     app.screenerLoaded = false;
     renderScreenerError(error);
   } finally {
-    els.screenerRefresh.disabled = false;
-    els.screenerRefresh.textContent = "Collect latest data";
+    if (els.screenerRefresh) {
+      els.screenerRefresh.disabled = false;
+      els.screenerRefresh.textContent = "Loaded";
+    }
   }
 }
 

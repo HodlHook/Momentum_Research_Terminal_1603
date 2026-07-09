@@ -156,6 +156,7 @@ _FULL_REFRESH_ONCHAIN_MAX_TOKENS = _env_int(
     20,
     minimum=0,
 )
+_MANUAL_REFRESH_ENABLED = _env_bool("QUALLA_MANUAL_REFRESH_ENABLED", False)
 
 _live_lock = threading.Lock()
 _live_scheduler_lock = threading.Lock()
@@ -1618,6 +1619,7 @@ def api_full_refresh_status() -> dict[str, object]:
         "on_boot": _FULL_REFRESH_ON_BOOT,
         "onchain": _FULL_REFRESH_ONCHAIN,
         "onchain_max_tokens": _FULL_REFRESH_ONCHAIN_MAX_TOKENS,
+        "manual_refresh_enabled": _MANUAL_REFRESH_ENABLED,
     }
 
 
@@ -1820,6 +1822,20 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _serve_api(self, path: str, query: dict[str, list[str]]) -> None:
+        def manual_refresh_blocked() -> bool:
+            if _MANUAL_REFRESH_ENABLED:
+                return False
+            self._json(
+                {
+                    "error": (
+                        "Manual refresh is disabled. The production refresh "
+                        "runs automatically on the configured schedule."
+                    )
+                },
+                status=403,
+            )
+            return True
+
         if path == "/api/chat/status":
             from .chat_service import chat_status
 
@@ -1832,6 +1848,8 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
             self._json(api_today())
             return
         if path == "/api/today/refresh":
+            if manual_refresh_blocked():
+                return
             self._json(api_today_refresh())
             return
         if path == "/api/today/full":
@@ -1841,6 +1859,8 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
             self._json(api_full_refresh_status())
             return
         if path == "/api/production-refresh/refresh":
+            if manual_refresh_blocked():
+                return
             self._json(trigger_full_refresh("manual"))
             return
         if path == "/api/coins":
@@ -1868,6 +1888,8 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
             )
             return
         if path == "/api/screener/refresh":
+            if manual_refresh_blocked():
+                return
             self._json(
                 api_screener_refresh(
                     venue=_query_value(query, "venue", "hyperliquid"),
@@ -1888,6 +1910,8 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
             )
             return
         if path == "/api/onchain":
+            if _query_bool(query, "refresh", default=False) and manual_refresh_blocked():
+                return
             self._json(
                 api_onchain(
                     _query_value(query, "coin", ""),
@@ -1915,6 +1939,8 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
             )
             return
         if path == "/api/evidence/refresh":
+            if manual_refresh_blocked():
+                return
             self._json(api_evidence_refresh(force=_query_bool(query, "force", default=False)))
             return
         if path == "/api/evidence/refresh/status":
@@ -1938,6 +1964,8 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
             self._json(api_positioning_calibration())
             return
         if path == "/api/positioning/refresh":
+            if manual_refresh_blocked():
+                return
             self._json(api_positioning_refresh(kind=_query_value(query, "kind", "rank")))
             return
         if path == "/api/positioning/refresh/status":
@@ -2009,13 +2037,13 @@ def api_evidence(
             current_subjects = _live_candidate_subjects()
             if not current_subjects:
                 return _evidence_unavailable(
-                    "No current live-scan candidates were found. Refresh data first; "
-                    "stale live evidence is hidden on purpose."
+                    "No current live-scan candidates were found. The daily "
+                    "production refresh will publish live evidence when setups appear."
                 )
             if coin and coin != ALL_ID and coin not in current_subjects:
                 return _evidence_unavailable(
                     f"{coin} is not in the current live-scan candidate set. "
-                    "Refresh data/evidence to publish a fresh rating."
+                    "The daily production refresh publishes fresh live ratings."
                 )
         service = EvidenceReadService(DEFAULT_EVIDENCE_DB)
         if setup_id:
@@ -2070,7 +2098,7 @@ def api_evidence_leaderboard(
                     **payload,
                     "explanation": (
                         "No current live-scan candidates were found. "
-                        "Refresh data first; stale live evidence is hidden on purpose."
+                        "The daily production refresh will publish live evidence when setups appear."
                     ),
                     "fail": [],
                     "run": [],

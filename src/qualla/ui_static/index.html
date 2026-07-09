@@ -47,7 +47,6 @@
           </div>
           <div class="today-actions">
             <span id="todayMeta" class="trade-chip">Scanning…</span>
-            <button id="todayRefresh" type="button">Refresh data</button>
           </div>
           <p class="view-lede">Today's nominations, recomputed on load: charts whose structure matches the tested setups. Each card carries the trade skeleton — trigger, invalidation, target, reward-to-risk — plus the context around it. A card is a candidate to interrogate, not a trade to take.</p>
         </header>
@@ -266,9 +265,6 @@
           </div>
           <div class="evidence-actions">
             <div id="evidenceMeta" class="trade-chip">Awaiting selection</div>
-            <button id="evidenceRefresh" class="ghost-button evidence-refresh-button" type="button">
-              Refresh evidence
-            </button>
           </div>
           <p class="view-lede">Independent per-module reads for the selected coin — what each check observed for and against the setup. There is deliberately no probability or score: none of these features cleared out-of-sample validation, so a headline number would be false precision. Read it as the argument against the chart before committing capital.</p>
         </header>
@@ -302,9 +298,6 @@
             <p class="eyebrow">Nansen snapshots · approved contracts</p>
             <h2>On-chain Analysis</h2>
           </div>
-          <div class="onchain-actions">
-            <button id="onchainRefresh" class="ghost-button" type="button">Refresh approved tokens</button>
-          </div>
           <p class="view-lede">Token cards for approved contracts, from cached Nansen snapshots: holder cohorts, supply concentration, market stats, and price. The question this page answers: who holds the supply behind a setup — concentrating in strong hands, or being distributed into the crowd.</p>
         </header>
 
@@ -316,7 +309,7 @@
           </div>
           <p class="eyebrow">No analysis yet</p>
           <h3 id="onchainUnavailableTitle">No approved token snapshots</h3>
-          <p id="onchainUnavailableCopy">Approve contracts with QUALLA_ONCHAIN_TOKENS="SYMBOL:chain:address" or data/onchain/tokens.json, then refresh the approved set.</p>
+          <p id="onchainUnavailableCopy">The daily production refresh resolves approved token contracts and collects available Nansen snapshots automatically.</p>
         </div>
 
         <div id="onchainContent" class="onchain-content" hidden>
@@ -366,13 +359,6 @@
               <option value="80">80</option>
             </select>
           </label>
-          <button
-            id="screenerRefresh"
-            type="button"
-            title="Collects the standard Hyperliquid dataset. Lookback, BTC Move, and Rows only change how this page displays the collected data."
-          >
-            Collect latest data
-          </button>
         </section>
 
         <section class="screener-stage" aria-label="Relative pressure map and decisions">
@@ -606,8 +592,6 @@
           </div>
           <div class="positioning-actions">
             <span id="positioningMeta" class="trade-chip">Loading…</span>
-            <button id="positioningRunRank" class="ghost-button" type="button" title="Runs the full positioning ranker against live Hyperliquid/HyperTracker data. Uses budgeted API calls and can take a couple of minutes.">Run rank</button>
-            <button id="positioningRunFlow" class="ghost-button" type="button" title="Recomputes cascade ladders, sweep scenarios, and contagion stress from the latest maps. Uses budgeted API calls.">Run flow</button>
           </div>
           <p class="view-lede">Who is positioned where on Hyperliquid — and what that arrangement would force: smart-money versus retail entries, liquidation fuel, stop and take-profit walls, cascade ladders, cross-margin contagion stress. Use it to judge whether a move has forced flow behind it, or whether the crowd is already on your side and the squeeze is the real risk.</p>
         </header>
@@ -627,7 +611,7 @@
           </div>
           <p class="eyebrow">No positioning data</p>
           <h3 id="positioningUnavailableTitle">No engine output yet</h3>
-          <p id="positioningUnavailableCopy">Run rank to build rankings and maps, then run flow for cascade and contagion analysis.</p>
+          <p id="positioningUnavailableCopy">The daily production refresh builds rankings, maps, flow scenarios, and calibration automatically.</p>
         </div>
 
         <div id="positioningRankingsPane" class="positioning-pane" hidden>

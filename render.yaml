@@ -45,6 +45,8 @@ services:
         value: "1"
       - key: QUALLA_FULL_REFRESH_ONCHAIN_MAX_TOKENS
         value: "20"
+      - key: QUALLA_MANUAL_REFRESH_ENABLED
+        value: "0"
       - key: QUALLA_CHAT_MODEL
         value: claude-opus-4-8
     disk:
