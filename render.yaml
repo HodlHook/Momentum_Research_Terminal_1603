@@ -31,6 +31,20 @@ services:
         value: "1"
       - key: QUALLA_EVIDENCE_COLLECTOR_INTERVAL_S
         value: "86400"
+      - key: QUALLA_FULL_REFRESH_ENABLED
+        value: "1"
+      - key: QUALLA_FULL_REFRESH_ON_BOOT
+        value: "1"
+      - key: QUALLA_FULL_REFRESH_BOOT_DELAY_S
+        value: "20"
+      - key: QUALLA_FULL_REFRESH_TIME
+        value: "00:05"
+      - key: QUALLA_FULL_REFRESH_TIMEZONE
+        value: "Europe/Zagreb"
+      - key: QUALLA_FULL_REFRESH_ONCHAIN
+        value: "1"
+      - key: QUALLA_FULL_REFRESH_ONCHAIN_MAX_TOKENS
+        value: "20"
       - key: QUALLA_CHAT_MODEL
         value: claude-opus-4-8
     disk:

@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 
@@ -144,6 +145,17 @@ _HL_SCREENER_CONSOLE_ROWS = 25
 # Pull only a short recent window each load; save_candles merges it into full on-disk history,
 # so indicators (MA50, ret_30d) stay intact while keeping the network pull fast.
 _LIVE_PULL_DAYS = 10
+_FULL_REFRESH_ENABLED = _env_bool("QUALLA_FULL_REFRESH_ENABLED", False)
+_FULL_REFRESH_ON_BOOT = _env_bool("QUALLA_FULL_REFRESH_ON_BOOT", True)
+_FULL_REFRESH_BOOT_DELAY_S = _env_int("QUALLA_FULL_REFRESH_BOOT_DELAY_S", 20, minimum=0)
+_FULL_REFRESH_TIME_LOCAL = os.getenv("QUALLA_FULL_REFRESH_TIME", "00:05")
+_FULL_REFRESH_TIMEZONE = os.getenv("QUALLA_FULL_REFRESH_TIMEZONE", "Europe/Zagreb")
+_FULL_REFRESH_ONCHAIN = _env_bool("QUALLA_FULL_REFRESH_ONCHAIN", True)
+_FULL_REFRESH_ONCHAIN_MAX_TOKENS = _env_int(
+    "QUALLA_FULL_REFRESH_ONCHAIN_MAX_TOKENS",
+    20,
+    minimum=0,
+)
 
 _live_lock = threading.Lock()
 _live_scheduler_lock = threading.Lock()
@@ -175,6 +187,20 @@ _evidence_collector_state: dict[str, object] = {
     "last_tick_at": None,
     "next_tick_at": None,
     "interval_seconds": _EVIDENCE_COLLECTOR_INTERVAL_S,
+}
+_full_refresh_lock = threading.Lock()
+_full_refresh_scheduler_lock = threading.Lock()
+_full_refresh_scheduler_started = False
+_full_refresh_state: dict[str, object] = {
+    "running": False,
+    "reason": None,
+    "step": None,
+    "started_at": None,
+    "finished_at": None,
+    "next_run_at": None,
+    "ok": None,
+    "error": None,
+    "result": None,
 }
 
 
@@ -643,6 +669,62 @@ def api_onchain(
     }
 
 
+def _sync_onchain_allowlist_sync(*, force: bool = True) -> dict[str, object]:
+    from .onchain_registry import sync_allowlist
+
+    symbols = sorted(_live_candidate_subjects())
+    if not symbols:
+        return {"resolved": 0, "skipped": 0, "changed": 0, "checked": 0, "symbols": []}
+    result = sync_allowlist(
+        symbols,
+        registry_dir=ONCHAIN_TOKEN_REGISTRY_PATH.parent,
+        force=force,
+    )
+    return {**result, "symbols": symbols}
+
+
+def _refresh_onchain_approved_sync(max_tokens: int = 0) -> dict[str, object]:
+    from .nansen import NansenClient, collect_token_dossier
+
+    approved = _approved_onchain_tokens()
+    if not approved:
+        return {"attempted": 0, "refreshed": 0, "errors": [], "symbols": []}
+
+    candidate_order = [
+        symbol.upper()
+        for symbol in sorted(_live_candidate_subjects())
+        if symbol.upper() in approved
+    ]
+    fallback_order = [symbol for symbol in sorted(approved) if symbol not in candidate_order]
+    symbols = candidate_order + fallback_order
+    if max_tokens > 0:
+        symbols = symbols[:max_tokens]
+
+    client = NansenClient(retries=1)
+    refreshed: list[str] = []
+    errors: list[dict[str, str]] = []
+    for symbol in symbols:
+        identity = approved[symbol]
+        try:
+            collect_token_dossier(
+                symbol,
+                chain=identity["chain"],
+                token_address=identity["token_address"],
+                client=client,
+                force=True,
+                min_refresh_seconds=0,
+            )
+            refreshed.append(symbol)
+        except Exception as exc:  # noqa: BLE001 - one bad token should not kill the run
+            errors.append({"symbol": symbol, "error": str(exc)})
+    return {
+        "attempted": len(symbols),
+        "refreshed": len(refreshed),
+        "errors": errors,
+        "symbols": refreshed,
+    }
+
+
 def _enrich_with_smart_money(
     candidates: list[dict[str, object]],
     *,
@@ -685,7 +767,11 @@ def _live_snapshot() -> dict[str, object]:
         }
 
 
-def _live_worker(pull: bool, force_smart_money: bool = False) -> None:
+def _live_worker(
+    pull: bool,
+    force_smart_money: bool = False,
+    trigger_evidence_auto: bool = True,
+) -> None:
     from . import cli
 
     error: str | None = None
@@ -737,7 +823,7 @@ def _live_worker(pull: bool, force_smart_money: bool = False) -> None:
             _live_state["data_through"] = through
             _live_state["pulled"] = pulled
             _live_state["error"] = error
-        if _EVIDENCE_AUTO_REFRESH:
+        if trigger_evidence_auto and _EVIDENCE_AUTO_REFRESH:
             trigger_evidence_refresh(force=True)
     except Exception as exc:  # pragma: no cover - defensive
         with _live_lock:
@@ -745,6 +831,24 @@ def _live_worker(pull: bool, force_smart_money: bool = False) -> None:
     finally:
         with _live_lock:
             _live_state["refreshing"] = False
+
+
+def _run_live_refresh_sync(*, force_smart_money: bool = True) -> dict[str, object]:
+    """Run the live scan in the current thread for ordered production refreshes."""
+    with _live_lock:
+        if _live_state["refreshing"]:
+            raise RuntimeError("live scan is already running")
+        _live_state["refreshing"] = True
+        _live_state["_last_attempt"] = _time.time()
+    _live_worker(
+        True,
+        force_smart_money=force_smart_money,
+        trigger_evidence_auto=False,
+    )
+    snapshot = _live_snapshot()
+    if snapshot.get("error") and not snapshot.get("candidates"):
+        raise RuntimeError(str(snapshot["error"]))
+    return snapshot
 
 
 def trigger_live_refresh(
@@ -1033,6 +1137,18 @@ def _evidence_refresh_worker() -> None:
             _evidence_refresh_state["refreshing"] = False
 
 
+def _run_evidence_refresh_sync() -> dict[str, object]:
+    """Collect and rebuild evidence in the current thread."""
+    with _evidence_refresh_lock:
+        if _evidence_refresh_state["refreshing"]:
+            raise RuntimeError("evidence refresh is already running")
+        _evidence_refresh_state["refreshing"] = True
+        _evidence_refresh_state["started_at"] = datetime.now(timezone.utc).isoformat()
+        _evidence_refresh_state["_last_attempt"] = _time.time()
+    _evidence_refresh_worker()
+    return _evidence_refresh_snapshot()
+
+
 def trigger_evidence_refresh(force: bool = False) -> dict[str, object]:
     should_start = False
     with _evidence_refresh_lock:
@@ -1279,6 +1395,49 @@ def _positioning_refresh_worker(kind: str) -> None:
         _positioning_refresh_state["error"] = error
 
 
+def _run_positioning_refresh_sync(kind: str) -> dict[str, object]:
+    """Run rank/flow in the current thread and update the UI refresh state."""
+    kind = kind.strip().lower()
+    if kind not in {"rank", "flow"}:
+        raise ValueError("kind must be 'rank' or 'flow'")
+    with _positioning_refresh_lock:
+        if _positioning_refresh_state["running"]:
+            raise RuntimeError("positioning refresh is already running")
+        _positioning_refresh_state["running"] = True
+        _positioning_refresh_state["kind"] = kind
+        _positioning_refresh_state["started_at"] = datetime.now(timezone.utc).isoformat()
+        _positioning_refresh_state["finished_at"] = None
+        _positioning_refresh_state["ok"] = None
+        _positioning_refresh_state["error"] = None
+    _positioning_refresh_worker(kind)
+    snapshot = _positioning_refresh_snapshot()
+    if snapshot.get("error"):
+        raise RuntimeError(str(snapshot["error"]))
+    return snapshot
+
+
+def _run_positioning_backfill_sync() -> dict[str, int]:
+    from .positioning import load_config
+    from .positioning.backfill import backfill_flow_realizations, backfill_forward_returns
+    from .positioning.store import PositioningStore
+
+    config = load_config()
+    store = PositioningStore(_positioning_dir() / "positioning.db")
+    forward_returns = backfill_forward_returns(store, config=config, data_dir=LIVE_DATA_DIR)
+    flow_realizations = backfill_flow_realizations(store, config=config, data_dir=LIVE_DATA_DIR)
+    return {
+        "forward_returns": int(forward_returns),
+        "flow_realizations": int(flow_realizations),
+    }
+
+
+def _run_positioning_calibration_sync() -> dict[str, object]:
+    from .positioning import load_config
+    from .positioning.calibrate import run_calibration_report
+
+    return run_calibration_report(config=load_config(), data_dir=LIVE_DATA_DIR)
+
+
 def api_positioning_refresh(kind: str = "rank") -> dict[str, object]:
     kind = kind.strip().lower()
     if kind not in {"rank", "flow"}:
@@ -1304,6 +1463,158 @@ def api_positioning_refresh_status() -> dict[str, object]:
     return _positioning_refresh_snapshot()
 
 
+def _full_refresh_snapshot() -> dict[str, object]:
+    with _full_refresh_lock:
+        return {key: value for key, value in _full_refresh_state.items()}
+
+
+def _set_full_refresh_step(step: str) -> None:
+    with _full_refresh_lock:
+        _full_refresh_state["step"] = step
+
+
+def _run_full_refresh_worker(reason: str, delay_seconds: int = 0) -> None:
+    if delay_seconds > 0:
+        _time.sleep(delay_seconds)
+
+    result: dict[str, object] = {}
+    error: str | None = None
+    with _full_refresh_lock:
+        _full_refresh_state["started_at"] = datetime.now(timezone.utc).isoformat()
+        _full_refresh_state["step"] = "live scan"
+
+    try:
+        result["live_scan"] = _run_live_refresh_sync(force_smart_money=True)
+
+        if _FULL_REFRESH_ONCHAIN:
+            _set_full_refresh_step("on-chain allowlist")
+            result["onchain_allowlist"] = _sync_onchain_allowlist_sync(force=True)
+            _set_full_refresh_step("on-chain collection")
+            result["onchain"] = _refresh_onchain_approved_sync(
+                max_tokens=_FULL_REFRESH_ONCHAIN_MAX_TOKENS
+            )
+
+        _set_full_refresh_step("evidence")
+        result["evidence"] = _run_evidence_refresh_sync()
+
+        _set_full_refresh_step("positioning backfill")
+        result["positioning_backfill"] = _run_positioning_backfill_sync()
+
+        _set_full_refresh_step("positioning rank")
+        result["positioning_rank"] = _run_positioning_refresh_sync("rank")
+
+        _set_full_refresh_step("positioning flow")
+        result["positioning_flow"] = _run_positioning_refresh_sync("flow")
+
+        _set_full_refresh_step("positioning calibration")
+        calibration = _run_positioning_calibration_sync()
+        sample = calibration.get("sample") if isinstance(calibration, dict) else {}
+        result["positioning_calibration"] = {
+            "generated_at": calibration.get("generated_at") if isinstance(calibration, dict) else None,
+            "sample": sample if isinstance(sample, dict) else {},
+            "note": calibration.get("note") if isinstance(calibration, dict) else None,
+        }
+    except Exception as exc:  # noqa: BLE001 - surfaced through status and logs
+        error = f"{_full_refresh_state.get('step') or 'refresh'} failed: {exc}"
+    finally:
+        finished_at = datetime.now(timezone.utc).isoformat()
+        with _full_refresh_lock:
+            _full_refresh_state["running"] = False
+            _full_refresh_state["finished_at"] = finished_at
+            _full_refresh_state["ok"] = error is None
+            _full_refresh_state["error"] = error
+            _full_refresh_state["result"] = result
+            _full_refresh_state["step"] = "complete" if error is None else "failed"
+        if error:
+            print(f"Full production refresh failed: {error}", flush=True)
+        else:
+            print(f"Full production refresh finished ({reason})", flush=True)
+
+
+def trigger_full_refresh(reason: str = "manual", *, delay_seconds: int = 0) -> dict[str, object]:
+    should_start = False
+    with _full_refresh_lock:
+        if not _full_refresh_state["running"]:
+            _full_refresh_state["running"] = True
+            _full_refresh_state["reason"] = reason
+            _full_refresh_state["step"] = "queued"
+            _full_refresh_state["started_at"] = None
+            _full_refresh_state["finished_at"] = None
+            _full_refresh_state["ok"] = None
+            _full_refresh_state["error"] = None
+            _full_refresh_state["result"] = None
+            should_start = True
+    if should_start:
+        threading.Thread(
+            target=_run_full_refresh_worker,
+            args=(reason, max(0, int(delay_seconds))),
+            daemon=True,
+        ).start()
+    return _full_refresh_snapshot()
+
+
+def _full_refresh_zone() -> timezone | ZoneInfo:
+    try:
+        return ZoneInfo(_FULL_REFRESH_TIMEZONE)
+    except ZoneInfoNotFoundError:
+        return timezone.utc
+
+
+def _full_refresh_hour_minute() -> tuple[int, int]:
+    match = re.fullmatch(r"\s*(\d{1,2})(?::(\d{1,2}))?\s*", _FULL_REFRESH_TIME_LOCAL)
+    if not match:
+        return 0, 5
+    hour = max(0, min(23, int(match.group(1))))
+    minute = max(0, min(59, int(match.group(2) or 0)))
+    return hour, minute
+
+
+def _next_full_refresh_at(now: datetime | None = None) -> datetime:
+    zone = _full_refresh_zone()
+    current = now or datetime.now(timezone.utc)
+    local = current.astimezone(zone)
+    hour, minute = _full_refresh_hour_minute()
+    target = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if target <= local:
+        target += timedelta(days=1)
+    return target.astimezone(timezone.utc)
+
+
+def start_full_refresh_scheduler() -> None:
+    global _full_refresh_scheduler_started
+    with _full_refresh_scheduler_lock:
+        if _full_refresh_scheduler_started:
+            return
+        _full_refresh_scheduler_started = True
+    threading.Thread(target=_full_refresh_scheduler_loop, daemon=True).start()
+
+
+def _full_refresh_scheduler_loop() -> None:
+    while True:
+        next_at = _next_full_refresh_at()
+        with _full_refresh_lock:
+            _full_refresh_state["next_run_at"] = next_at.isoformat()
+        while True:
+            seconds = (next_at - datetime.now(timezone.utc)).total_seconds()
+            if seconds <= 0:
+                break
+            _time.sleep(min(seconds, 300))
+        trigger_full_refresh("scheduled")
+        _time.sleep(60)
+
+
+def api_full_refresh_status() -> dict[str, object]:
+    return {
+        **_full_refresh_snapshot(),
+        "enabled": _FULL_REFRESH_ENABLED,
+        "time_local": _FULL_REFRESH_TIME_LOCAL,
+        "timezone": _FULL_REFRESH_TIMEZONE,
+        "on_boot": _FULL_REFRESH_ON_BOOT,
+        "onchain": _FULL_REFRESH_ONCHAIN,
+        "onchain_max_tokens": _FULL_REFRESH_ONCHAIN_MAX_TOKENS,
+    }
+
+
 def serve(host: str = "127.0.0.1", port: int = 8765) -> int:
     if _public_bind(host) and not auth_enabled():
         raise RuntimeError(
@@ -1314,10 +1625,15 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> int:
             "QUALLA_SESSION_SECRET is required when the UI binds beyond localhost."
         )
     _seed_live_from_disk()
-    trigger_live_refresh(force=True)
-    start_live_refresh_scheduler()
-    if _EVIDENCE_AUTO_REFRESH:
-        start_evidence_collector()
+    if _FULL_REFRESH_ENABLED:
+        start_full_refresh_scheduler()
+        if _FULL_REFRESH_ON_BOOT:
+            trigger_full_refresh("boot", delay_seconds=_FULL_REFRESH_BOOT_DELAY_S)
+    else:
+        trigger_live_refresh(force=True)
+        start_live_refresh_scheduler()
+        if _EVIDENCE_AUTO_REFRESH:
+            start_evidence_collector()
     server = ThreadingHTTPServer((host, port), QuallaUiHandler)
     print(f"Momentum Research Terminal running at http://{host}:{port}", flush=True)
     try:
@@ -1514,6 +1830,9 @@ class QuallaUiHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/today/full":
             self._json(api_today_full())
+            return
+        if path == "/api/production-refresh/status":
+            self._json(api_full_refresh_status())
             return
         if path == "/api/coins":
             self._json(api_coins(_query_value(query, "strategy", "home_run_retest_05")))

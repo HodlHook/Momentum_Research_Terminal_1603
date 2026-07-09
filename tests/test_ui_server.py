@@ -632,3 +632,39 @@ def test_ui_positioning_rank_prefers_live_scan_candidates(monkeypatch, tmp_path)
 
     (live / "current_candidates.csv").write_text("coin,side\nZEC,long\n", encoding="utf-8")
     assert ui_server._positioning_reports_dir() == live
+
+
+def test_ui_full_refresh_next_run_uses_zagreb_midnight(monkeypatch) -> None:
+    monkeypatch.setattr(ui_server, "_FULL_REFRESH_TIME_LOCAL", "00:05")
+    monkeypatch.setattr(ui_server, "_FULL_REFRESH_TIMEZONE", "Europe/Zagreb")
+
+    before_midnight = datetime(2026, 7, 8, 21, 55, tzinfo=timezone.utc)
+    assert ui_server._next_full_refresh_at(before_midnight) == datetime(
+        2026, 7, 8, 22, 5, tzinfo=timezone.utc
+    )
+
+    after_midnight = datetime(2026, 7, 8, 22, 10, tzinfo=timezone.utc)
+    assert ui_server._next_full_refresh_at(after_midnight) == datetime(
+        2026, 7, 9, 22, 5, tzinfo=timezone.utc
+    )
+
+
+def test_ui_full_refresh_trigger_coalesces(monkeypatch) -> None:
+    def _forbid_thread(*args, **kwargs):
+        raise AssertionError("full refresh should coalesce while running")
+
+    saved = ui_server._full_refresh_snapshot()
+    with ui_server._full_refresh_lock:
+        ui_server._full_refresh_state["running"] = True
+        ui_server._full_refresh_state["reason"] = "scheduled"
+        ui_server._full_refresh_state["step"] = "live scan"
+    try:
+        monkeypatch.setattr(ui_server.threading, "Thread", _forbid_thread)
+        status = ui_server.trigger_full_refresh("manual")
+        assert status["running"] is True
+        assert status["reason"] == "scheduled"
+        assert status["step"] == "live scan"
+    finally:
+        with ui_server._full_refresh_lock:
+            ui_server._full_refresh_state.clear()
+            ui_server._full_refresh_state.update(saved)
